@@ -89,11 +89,11 @@ nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);borde
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "1.4";
+const VERSION = "1.5";
 const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
-const blank = () => ({ title:"", theme:"auto", accent:ACCENTS[0], lastBackup:"", borrados:{}, casos:[], equipos:[], tareas:[], notas:[], contactos:[] });
+const blank = () => ({ title:"", theme:"auto", accent:ACCENTS[0], lastBackup:"", borrados:{}, casos:[], equipos:[], tareas:[], notas:[], contactos:[], documentos:[] });
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -121,7 +121,9 @@ const SCHEMA = {
   notas: { one:"nota", many:"Notas y procedimientos", fields:[
     ["titulo","Título"],["detalle","Contenido","textarea"],["categoria","Categoría","select",["Claves","Procedimiento","Red","Sistemas","Reunión","Compra","General"]]] },
   contactos: { one:"contacto", many:"Contactos", fields:[
-    ["titulo","Nombre"],["cargo","Cargo o empresa"],["fono","Teléfono o anexo","tel"],["correo","Correo","email"],["detalle","Notas","textarea"]] }
+    ["titulo","Nombre"],["cargo","Cargo o empresa"],["fono","Teléfono o anexo","tel"],["correo","Correo","email"],["detalle","Notas","textarea"]] },
+  documentos: { one:"documento", many:"Documentos (Excel, Word…)", fields:[
+    ["titulo","Nombre"],["enlace","Enlace para compartir (Google Drive u OneDrive)","url"],["detalle","Para qué sirve","textarea"]] }
 };
 const LISTS = Object.keys(SCHEMA);
 
@@ -209,7 +211,10 @@ const CARDS = {
       <button class="btn alt" data-act="edit" data-list="tareas" data-id="${x.id}">Editar</button></div>`;
   },
   notas: x => card("notas", x, "var(--acc)", esc(x.categoria), x.categoria === "Claves" ? `<div class="note">🔒 Toca para ver</div>` : `<div class="note">${esc(String(x.detalle ?? "").slice(0, 160))}${String(x.detalle ?? "").length > 160 ? "…" : ""}</div>`),
-  contactos: x => card("contactos", x, "var(--line)", join(x.cargo, x.fono, x.correo))
+  contactos: x => card("contactos", x, "var(--line)", join(x.cargo, x.fono, x.correo)),
+  documentos: x => `<div class="card" style="--c:var(--acc)"><div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${esc(x.detalle)}</div></div>
+    ${/^https:\/\//i.test(x.enlace) ? `<a class="btn" style="text-decoration:none;color:#fff" href="${esc(x.enlace)}" ${window.Android ? "" : 'target="_blank" rel="noopener noreferrer"'}>Abrir</a>` : ""}
+    <button class="btn alt" data-act="edit" data-list="documentos" data-id="${x.id}">Editar</button></div>`
 };
 
 const empty = t => `<div class="empty">${t}</div>`;
@@ -277,6 +282,9 @@ const views = {
   more() {
     const back = `<button class="link" data-act="page" data-id="">‹ Más</button>`;
     if (page === "contactos") return back + head("Contactos", "contactos") + (sorted("contactos").map(CARDS.contactos).join("") || empty("Sin contactos."));
+    if (page === "documentos") return back + head("Documentos", "documentos")
+      + `<p class="sub">Sube el archivo a Google Drive u OneDrive, copia su enlace y pégalo aquí. Se edita allá, al mismo tiempo desde el PC y el celular.</p>`
+      + (sorted("documentos").map(CARDS.documentos).join("") || empty("Sin documentos."));
     if (page === "sync") return back + head("PC y celular")
       + (sync ? `<p class="sub">Conectado a ${esc(sync.repo)}. <span id="syncState">${esc(syncState)}</span></p>
           <div class="row" style="justify-content:flex-start"><button class="btn" data-act="syncNow">Sincronizar ahora</button><button class="btn alt" data-act="syncOff">Desconectar</button></div>`
@@ -286,8 +294,9 @@ const views = {
         <button data-act="csv" data-id="casos">Casos<span>Excel</span></button><button data-act="csv" data-id="equipos">Inventario<span>Excel</span></button></div>`;
     if (page === "respaldo") return back + head("Respaldo")
       + `<p class="sub">Los datos se guardan en este aparato. Último respaldo: ${data.lastBackup ? niceDate(data.lastBackup) : "nunca"}.</p>
-        <div class="menu"><button data-act="export">Guardar copia</button><button data-act="copy">Copiar como texto</button>
-        <button data-act="import">Restaurar archivo</button><button data-act="paste">Pegar respaldo</button><button data-act="wipe" style="color:var(--bad)">Borrar todo</button></div>`;
+        <div class="menu"><button data-act="export">Guardar respaldo<span>${sync ? "En GitHub" : "En este aparato"}</span></button>
+        <button data-act="cloudList">Restaurar desde GitHub</button><button data-act="copy">Copiar como texto</button>
+        <button data-act="import">Restaurar o agregar archivo</button><button data-act="paste">Pegar respaldo</button><button data-act="wipe" style="color:var(--bad)">Borrar todo</button></div>`;
     if (page === "apariencia") return back + head("Apariencia")
       + `<div class="swatches">${ACCENTS.map(c => `<button style="background:${c}" class="${c === data.accent ? "on" : ""}" data-act="accent" data-id="${c}" aria-label="Color ${c}"></button>`).join("")}</div>
         <label>Otro color<input type="color" data-set="accent" value="${color(data.accent)}"></label>
@@ -295,7 +304,7 @@ const views = {
         <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Bitácora TI"></label>
         <p class="sub">No anotes datos de pacientes. En este aparato la información no está cifrada: usa bloqueo de pantalla.</p>`;
     const row = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
-    return `<h2>Anotaciones</h2><div class="menu">${row("tab","tareas","Pendientes y mantenciones", pendingTasks().length)}${row("page","contactos","Contactos", data.contactos.length)}</div>
+    return `<h2>Anotaciones</h2><div class="menu">${row("tab","tareas","Pendientes y mantenciones", pendingTasks().length)}${row("page","contactos","Contactos", data.contactos.length)}${row("page","documentos","Documentos", data.documentos.length)}</div>
       <h2>Herramientas</h2><div class="menu">${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>
       <p class="empty">Bitácora TI · versión ${VERSION}</p>`;
   }
@@ -410,6 +419,21 @@ async function syncOnce() {
   throw new Error("Otro aparato está guardando. Se intentará de nuevo.");
 }
 
+/* Copia fechada y cifrada en la carpeta respaldos/ del repositorio privado. */
+async function backupToGithub() {
+  const content = btoa(await seal(data, sync.pass, crypto.getRandomValues(new Uint8Array(16))));
+  let res;
+  /* Se reintenta si choca con otra subida; el nombre nunca se repite. */
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const d = new Date(), time = [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join("");
+    const name = "bitacora-" + today() + "-" + time + "-" + uid().slice(-4) + ".json";
+    res = await github("/contents/respaldos/" + name, { method:"PUT", body: JSON.stringify({ message:"respaldo", content }) });
+    if (res.status !== 409) break;
+  }
+  if (!res.ok) throw new Error(res.status === 404 ? "El código no tiene permiso para escribir." : "No se pudo subir (" + res.status + ").");
+  data.lastBackup = today(); persist();
+}
+
 function setState(text) {
   syncState = text;
   const el = $("#syncState");
@@ -425,7 +449,10 @@ async function syncNow() {
   busy = true;
   setState("Sincronizando…");
   try {
-    if (await syncOnce()) setState("Sincronizado " + new Date().toLocaleTimeString("es", { hour:"2-digit", minute:"2-digit" }));
+    const done = await syncOnce();
+    /* Además, un respaldo automático por semana. */
+    if (done && data.casos.length + data.notas.length + data.equipos.length && (!data.lastBackup || data.lastBackup <= addDays(today(), -7))) await backupToGithub().catch(() => {});
+    if (done) setState("Sincronizado " + new Date().toLocaleTimeString("es", { hour:"2-digit", minute:"2-digit" }));
     else { setState("Pendiente"); scheduleSync(); }
   } catch (e) {
     setState(e instanceof TypeError ? "Sin conexión. Se subirá cuando vuelva." : e.message);
@@ -645,11 +672,40 @@ const actions = {
   report: () => copyText(monthReport(), "Informe del mes"),
   csv: id => download(id + "-" + today() + ".csv", csv(id), "text/csv"),
   export: async () => {
+    if (sync) {
+      ask("Guardando…", "<p>Subiendo el respaldo cifrado.</p>", "");
+      try {
+        await backupToGithub(); render();
+        ask("Respaldo guardado", "<p>Quedó cifrado en la carpeta <b>respaldos</b> de tu repositorio privado.</p>", "");
+      } catch (e) { ask("No se pudo guardar", `<p>${esc(e instanceof TypeError ? "Sin conexión." : e.message)}</p>`, ""); }
+      return;
+    }
     if (await download("bitacora-ti-" + today() + ".json", JSON.stringify({ ...data, lastBackup: today() }), "application/json")) {
       data.lastBackup = today(); save(); render();
     }
   },
   copy: () => copyText(JSON.stringify(data), "Copia este texto"),
+  cloudList: async () => {
+    if (!sync) return ask("Falta conectar", "<p>Primero conecta en <b>Más → PC y celular</b>.</p>", "");
+    ask("Buscando…", "<p>Un momento.</p>", "");
+    try {
+      const res = await github("/contents/respaldos");
+      if (!res.ok && res.status !== 404) throw new Error("GitHub respondió " + res.status + ".");
+      const names = res.ok ? (await res.json()).map(f => f.name).filter(n => /^[\w.-]+\.json$/.test(n)).sort().reverse() : [];
+      if (!names.length) return ask("Sin respaldos", "<p>Todavía no hay respaldos guardados.</p>", "");
+      ask("Elige un respaldo", `<div class="menu">${names.slice(0, 30).map(n => `<button type="button" data-act="cloudOpen" data-id="${n}">${esc(n.replace(".json", ""))}</button>`).join("")}</div>`, "");
+    } catch (e) { ask("No se pudo leer", `<p>${esc(e instanceof TypeError ? "Sin conexión." : e.message)}</p>`, ""); }
+  },
+  cloudOpen: async name => {
+    try {
+      const res = await github("/contents/respaldos/" + name);
+      if (!res.ok) throw new Error("No se encontró el respaldo.");
+      const meta = await res.json();
+      const content = meta.content || (await (await github("/git/blobs/" + meta.sha)).json()).content;
+      const text = JSON.stringify((await unseal(new TextDecoder().decode(unb64(content)), sync.pass)).obj);
+      ask("Restaurar respaldo", `<p>Reemplaza todo lo que hay ahora por <b>${esc(name)}</b>.</p>`, "Restaurar", () => restore(text));
+    } catch (e) { ask("No se pudo restaurar", `<p>${esc(e.message)}</p>`, ""); }
+  },
   import: () => $("#file").click(),
   paste: () => ask("Pegar respaldo", `<p class="sub">Reemplaza todo lo que hay ahora.</p><textarea name="text" rows="8"></textarea>`, "Restaurar", v => restore(v.text)),
   wipe: () => ask("Borrar todo", "<p>Se borra todo <b>de este aparato</b> y se desconecta la sincronización. La copia de internet no se toca.</p>", "Sí, borrar", () => { disconnect(); data = blank(); storageOk = true; }),

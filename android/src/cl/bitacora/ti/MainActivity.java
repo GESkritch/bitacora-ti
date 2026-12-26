@@ -44,7 +44,13 @@ public class MainActivity extends Activity {
             /* Solo se muestra la app: así ninguna otra página puede usar el puente. */
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
-                return !request.getUrl().toString().startsWith(HOME);
+                Uri url = request.getUrl();
+                if (url.toString().startsWith(HOME)) return false;
+                /* Los documentos se abren fuera, en su app o en el navegador. */
+                if ("https".equals(url.getScheme())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, url)); } catch (Exception e) { return true; }
+                }
+                return true;
             }
 
             @Override
