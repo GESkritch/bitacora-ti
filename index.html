@@ -39,7 +39,12 @@ button.card{cursor:pointer}
 input,select,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--tx)}
 input[type=color]{height:44px;padding:3px}
 label{display:block;margin:10px 0;font-size:.85rem;color:var(--mut)}
-dialog{border:0;border-radius:16px;background:var(--card);color:var(--tx);width:min(94vw,480px);max-height:88vh;padding:18px}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--tx);width:min(94vw,720px);max-height:92vh;padding:0 18px 18px}
+.bar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;background:var(--card);border-bottom:1px solid var(--line);padding:12px 0}
+.bar h2{flex:1;margin:0;font-size:1.05rem}
+dialog textarea{min-height:11em;line-height:1.5;resize:vertical}
+dialog textarea[readonly]{min-height:8em}
+@media (max-width:640px){dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0}}
 dialog::backdrop{background:#0008}
 .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 .swatches{display:flex;gap:10px;flex-wrap:wrap}.swatches button{width:36px;height:36px;border-radius:50%;border:3px solid var(--card);cursor:pointer}
@@ -84,7 +89,7 @@ const SCHEMA = {
     ["cada","Se repite","select",[["0","No se repite"],["7","Cada semana"],["30","Cada 30 días"],["90","Cada 3 meses"],["180","Cada 6 meses"],["365","Cada año"]]],
     ["detalle","Detalle","textarea"]] },
   notas: { one:"nota", many:"Notas y procedimientos", fields:[
-    ["titulo","Título"],["categoria","Categoría","select",["Claves","Procedimiento","Red","Sistemas","Reunión","Compra","General"]],["detalle","Contenido","textarea"]] },
+    ["titulo","Título"],["detalle","Contenido","textarea"],["categoria","Categoría","select",["Claves","Procedimiento","Red","Sistemas","Reunión","Compra","General"]]] },
   contactos: { one:"contacto", many:"Contactos", fields:[
     ["titulo","Nombre"],["cargo","Cargo o empresa"],["fono","Teléfono o anexo","tel"],["correo","Correo","email"],["detalle","Notas","textarea"]] }
 };
@@ -179,7 +184,7 @@ const CARDS = {
 const empty = t => `<div class="empty">${t}</div>`;
 const head = (title, list) => `<h2>${title}${list ? `<button class="btn" data-act="new" data-list="${list}">+ Agregar</button>` : ""}</h2>`;
 
-const FILTERS = { equipos:["estado", ["Operativo","Con falla","En reparación","De baja"]], notas:["categoria", SCHEMA.notas.fields[1][3]] };
+const FILTERS = { equipos:["estado", ["Operativo","Con falla","En reparación","De baja"]], notas:["categoria", SCHEMA.notas.fields.find(f => f[0] === "categoria")[3]] };
 
 /* Texto donde busca el buscador, incluido el nombre del equipo del caso. */
 const haystack = x => Object.entries(x).filter(([k]) => k !== "id").map(([, v]) => v).join(" ") + " " + (find("equipos", x.equipo)?.titulo || "");
@@ -417,22 +422,44 @@ function field([key, label, type = "text", options], value) {
   return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}"></label>`;
 }
 
+let dirty = false;
+/* Si hay algo escrito sin guardar, pide confirmar antes de cerrar. */
+function close() {
+  const button = $("#cancel");
+  if (!dirty || button.dataset.sure) return dlg.close();
+  button.dataset.sure = 1;
+  button.textContent = "¿Descartar?";
+  dlg.scrollTop = 0;
+}
+dlg.addEventListener("cancel", e => { e.preventDefault(); close(); });
+dlg.addEventListener("input", e => { if (e.target.tagName === "TEXTAREA") grow(e.target); });
+/* El cuadro de texto crece junto con lo escrito. */
+function grow(t) {
+  if (t.readOnly) return;
+  const top = dlg.scrollTop;
+  t.style.height = "auto";
+  t.style.height = t.scrollHeight + 2 + "px";
+  dlg.scrollTop = top;
+}
+
 function ask(title, body, ok, onOk, onDelete) {
-  dlg.innerHTML = `<form novalidate><h2>${title}</h2>${body}<p class="sub" style="color:var(--bad)" id="err"></p><div class="row">
-    ${onDelete ? `<button type="button" class="btn del" id="del">Borrar</button>` : ""}
-    <button type="button" class="btn alt" id="cancel">Cerrar</button>${ok ? `<button type="submit" class="btn">${ok}</button>` : ""}</div></form>`;
+  dirty = false;
+  dlg.innerHTML = `<form novalidate><div class="bar"><button type="button" class="btn alt" id="cancel">Cerrar</button><h2>${title}</h2>${ok ? `<button type="submit" class="btn">${ok}</button>` : ""}</div>
+    <p class="sub" style="color:var(--bad)" id="err"></p>${body}
+    ${onDelete ? `<div class="row"><button type="button" class="btn del" id="del">Borrar</button></div>` : ""}</form>`;
   const form = dlg.querySelector("form");
   const submit = e => {
     e.preventDefault();
     const error = onOk && onOk(Object.fromEntries(new FormData(form)));
-    if (error) { $("#err").textContent = error; return; }
+    if (error) { $("#err").textContent = error; dlg.scrollTop = 0; return; }
     dlg.close(); save(); render();
   };
   form.onsubmit = submit;
   /* Algunos visores bloquean el envío de formularios: se usa también el clic. */
   const okButton = form.querySelector("[type=submit]");
   if (okButton) okButton.onclick = submit;
-  $("#cancel").onclick = () => dlg.close();
+  $("#cancel").onclick = close;
+  form.oninput = () => { dirty = true; };
   if (onDelete) $("#del").onclick = e => {
     if (e.target.dataset.sure) { onDelete(); dlg.close(); save(); render(); }
     else { e.target.dataset.sure = 1; e.target.textContent = "¿Seguro? Toca otra vez"; }
@@ -440,6 +467,7 @@ function ask(title, body, ok, onOk, onDelete) {
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
   applyTheme();
+  dlg.querySelectorAll?.("textarea").forEach(grow);
 }
 
 function edit(list, item, preset = {}) {
@@ -620,7 +648,7 @@ $("#file").addEventListener("change", async e => {
 dark.addEventListener("change", applyTheme);
 /* Botón "atrás" de Android: cierra el formulario o vuelve a Inicio. */
 window.goBack = () => {
-  if (dlg.open) { dlg.close(); return true; }
+  if (dlg.open) { close(); return true; }
   if (tab !== "home") { goto("home"); render(); return true; }
   return false;
 };
