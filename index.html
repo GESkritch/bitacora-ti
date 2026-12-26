@@ -76,7 +76,7 @@ const SCHEMA = {
     ["lugar","Box, oficina o sector"],["quien","Quién lo pidió (funcionario)"],["equipo","Equipo","equipo"],
     ["fecha","Fecha del aviso","date"],["resuelto","Fecha de solución (se llena sola)","date"],["detalle","Detalle del problema","textarea"],["solucion","Cómo se resolvió","textarea"]] },
   equipos: { one:"equipo", many:"Inventario de equipos", fields:[
-    ["titulo","Nombre del equipo (ej.: PC Box 3)"],["tipo","Tipo","select",["PC","Notebook","Impresora","Red","Teléfono","UPS","Otro"]],
+    ["titulo","Nombre del equipo (ej.: PC Box 3)"],["tipo","Tipo","select",["PC","Notebook","Impresora","Red","Cámara","Teléfono","UPS","Otro"]],
     ["estado","Estado","select",["Operativo","Con falla","En reparación","De baja"]],["lugar","Ubicación"],["usuario","Quién lo usa"],
     ["marca","Marca y modelo"],["serie","N° de serie o inventario"],["ip","Dirección IP"],["garantia","Garantía hasta","date"],["detalle","Características y observaciones","textarea"]] },
   tareas: { one:"pendiente", many:"Pendientes y mantenciones", fields:[
@@ -84,7 +84,7 @@ const SCHEMA = {
     ["cada","Se repite","select",[["0","No se repite"],["7","Cada semana"],["30","Cada 30 días"],["90","Cada 3 meses"],["180","Cada 6 meses"],["365","Cada año"]]],
     ["detalle","Detalle","textarea"]] },
   notas: { one:"nota", many:"Notas y procedimientos", fields:[
-    ["titulo","Título"],["categoria","Categoría","select",["Procedimiento","Red","Sistemas","Reunión","Compra","General"]],["detalle","Contenido","textarea"]] },
+    ["titulo","Título"],["categoria","Categoría","select",["Claves","Procedimiento","Red","Sistemas","Reunión","Compra","General"]],["detalle","Contenido","textarea"]] },
   contactos: { one:"contacto", many:"Contactos", fields:[
     ["titulo","Nombre"],["cargo","Cargo o empresa"],["fono","Teléfono o anexo","tel"],["correo","Correo","email"],["detalle","Notas","textarea"]] }
 };
@@ -172,7 +172,7 @@ const CARDS = {
       <div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${join(niceDate(x.fecha), late && "atrasada", Number(x.cada) > 0 && "se repite")}</div></div>
       <button class="btn alt" data-act="edit" data-list="tareas" data-id="${x.id}">Editar</button></div>`;
   },
-  notas: x => card("notas", x, "var(--acc)", esc(x.categoria), `<div class="note">${esc(String(x.detalle ?? "").slice(0, 160))}${String(x.detalle ?? "").length > 160 ? "…" : ""}</div>`),
+  notas: x => card("notas", x, "var(--acc)", esc(x.categoria), x.categoria === "Claves" ? `<div class="note">🔒 Toca para ver</div>` : `<div class="note">${esc(String(x.detalle ?? "").slice(0, 160))}${String(x.detalle ?? "").length > 160 ? "…" : ""}</div>`),
   contactos: x => card("contactos", x, "var(--line)", join(x.cargo, x.fono, x.correo))
 };
 
@@ -541,10 +541,20 @@ function copyText(text, title) {
   navigator.clipboard.writeText(text).then(() => ask("Copiado", "<p>Ya puedes pegarlo en un correo o documento.</p>", ""), show);
 }
 
+function isAddition(text) { try { return JSON.parse(text).agregar === true; } catch (e) { return false; } }
+
 function restore(text) {
   let c = null;
   try { c = clean(JSON.parse(text)); } catch (e) {}
   if (!c) return "Ese texto no es un respaldo válido.";
+  /* Archivo para agregar: solo suma lo que todavía no está. */
+  if (isAddition(text)) {
+    for (const list of LISTS) for (const x of c[list]) if (!find(list, x.id)) {
+      delete data.borrados[x.id];
+      data[list].push({ ...x, mod: stamp() });
+    }
+    return;
+  }
   /* Lo restaurado manda también sobre lo que hay en internet. */
   const now = Date.now(), keep = new Set();
   for (const list of LISTS) for (const x of c[list]) { x.mod = String(now); keep.add(x.id); }
@@ -604,7 +614,8 @@ $("#file").addEventListener("change", async e => {
   if (!file) return;
   const text = await file.text();
   e.target.value = "";
-  ask("Restaurar respaldo", "<p>Esto reemplaza todo lo que hay ahora.</p>", "Restaurar", () => restore(text));
+  const add = isAddition(text);
+  ask(add ? "Agregar datos" : "Restaurar respaldo", add ? "<p>Se suman a lo que ya tienes. No se borra nada.</p>" : "<p>Esto reemplaza todo lo que hay ahora.</p>", add ? "Agregar" : "Restaurar", () => restore(text));
 });
 dark.addEventListener("change", applyTheme);
 /* Botón "atrás" de Android: cierra el formulario o vuelve a Inicio. */
