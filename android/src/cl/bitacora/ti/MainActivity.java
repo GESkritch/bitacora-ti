@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -13,14 +14,20 @@ import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebViewClient;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
-/* Muestra la app (assets/index.html) y le presta lo que un WebView no hace solo. */
+/* Muestra la página publicada (así se actualiza sola) y le presta lo que un WebView no hace solo.
+   Sin internet se abre la copia que la página guarda en el teléfono. */
 public class MainActivity extends Activity {
     private static final int OPEN = 1, SAVE = 2;
+    private static final String HOME = "https://geskritch.github.io/bitacora-ti/";
+    private static final String OLD = "file:///android_asset/migrar.html";
     private WebView web;
     private ValueCallback<Uri[]> chooser;
     private String pending;
@@ -32,6 +39,21 @@ public class MainActivity extends Activity {
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebViewClient(new WebViewClient() {
+            /* Solo se muestra la app: así ninguna otra página puede usar el puente. */
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                return !request.getUrl().toString().startsWith(HOME);
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
+                if (!request.isForMainFrame()) return;
+                String page = "<meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:24px'>"
+                        + "<h2>Sin conexión</h2><p>La primera vez se necesita internet.</p><a href='" + HOME + "'>Reintentar</a></body>";
+                v.loadDataWithBaseURL(HOME, page, "text/html", "UTF-8", null);
+            }
+        });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> callback, FileChooserParams params) {
@@ -57,10 +79,28 @@ public class MainActivity extends Activity {
             root.setFitsSystemWindows(true);
         }
         setContentView(root);
-        web.loadUrl("file:///android_asset/index.html");
+        web.loadUrl(prefs().getBoolean("migrado", false) || prefs().contains("datos") ? HOME : OLD);
     }
 
+    private SharedPreferences prefs() { return getSharedPreferences("app", MODE_PRIVATE); }
+
     private class Bridge {
+        /* Traspaso desde la versión que guardaba los datos dentro de la APK. */
+        @JavascriptInterface
+        public void keep(String data, String sync) {
+            prefs().edit().putString("datos", data).putString("sync", sync).commit();
+            runOnUiThread(() -> web.loadUrl(HOME));
+        }
+
+        @JavascriptInterface
+        public String oldData() { return prefs().getString("datos", ""); }
+
+        @JavascriptInterface
+        public String oldSync() { return prefs().getString("sync", ""); }
+
+        @JavascriptInterface
+        public void migrated() { prefs().edit().remove("datos").remove("sync").putBoolean("migrado", true).apply(); }
+
         @JavascriptInterface
         public void save(String name, String type, String text) {
             runOnUiThread(() -> {

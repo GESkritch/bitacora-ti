@@ -9,7 +9,7 @@ BT="$TOOLS/sdk/build-tools/35.0.0"
 JAR="$TOOLS/sdk/platforms/android-35/android.jar"
 
 rm -rf build && mkdir -p build/assets build/res/drawable build/classes build/dex
-cp ../index.html build/assets/
+cp migrar.html build/assets/
 cp ../assets/icon-192.png build/res/drawable/icon.png
 "$BT/aapt2.exe" compile --dir build/res -o build/res.zip
 "$BT/aapt2.exe" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml -A build/assets \

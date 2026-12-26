@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script>
+// Lee lo guardado por la versión anterior de la app y lo entrega a la nueva.
+let data = "", sync = "";
+try { data = localStorage.getItem("bitacora-ti-v1") || ""; sync = localStorage.getItem("bitacora-ti-sync") || ""; } catch (e) {}
+Android.keep(data, sync);
+</script>
