@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<title>Bitácora TI</title>
+<meta name="claude:search" content="Bitácora para soporte informático en el celular, en español. Permite registrar casos, inventario de equipos, pendientes y mantenciones, notas y contactos, buscar, exportar a CSV y respaldar.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/icon-192.png">
+<style>
+:root{--acc:#0f766e;--bg:#f3f6f6;--card:#fff;--tx:#161d1c;--mut:#5d6b69;--line:#dde6e4;--bad:#c62828;--warn:#a85b00;--ok:#1b7f45;color-scheme:light}
+:root[data-theme="dark"]{--bg:#0e1313;--card:#182020;--tx:#ecf3f2;--mut:#97a8a5;--line:#2a3635;--bad:#ff7b7b;--warn:#ffb74d;--ok:#5fd694;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+header{background:var(--acc);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
+header h1{margin:0;font-size:1.25rem}header p{margin:2px 0 0;opacity:.9;font-size:.9rem}
+main{max-width:640px;margin:0 auto;padding:12px 16px calc(96px + env(safe-area-inset-bottom))}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;min-width:0;background:none;border:0;color:var(--mut);padding:8px 0;font:inherit;font-size:.68rem;cursor:pointer}
+nav button span{display:block;font-size:1.25rem}
+nav button.on{color:var(--tx);font-weight:700;box-shadow:inset 0 3px var(--acc)}
+h2{font-size:1rem;margin:18px 0 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--c,var(--line));border-radius:12px;padding:12px;margin-bottom:8px;width:100%;text-align:left;color:inherit;font:inherit}
+button.card{cursor:pointer}
+.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+.sub{color:var(--mut);font-size:.85rem}
+.note{white-space:pre-wrap;font-size:.9rem}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tiles button{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 4px;color:var(--tx);font:inherit;font-size:.75rem;cursor:pointer}
+.tiles b{display:block;font-size:1.5rem}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer}
+.btn.alt{background:var(--card);color:var(--tx);border:1px solid var(--line)}
+.btn.del{background:var(--bad)}
+.chips{display:flex;gap:6px;overflow-x:auto;margin:8px 0}
+.chips button{white-space:nowrap;border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:20px;padding:6px 12px;font:inherit;font-size:.85rem;cursor:pointer}
+.chips button.on{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc);font-weight:700}
+.empty{color:var(--mut);text-align:center;padding:14px}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--tx)}
+input[type=color]{height:44px;padding:3px}
+label{display:block;margin:10px 0;font-size:.85rem;color:var(--mut)}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--tx);width:min(94vw,480px);max-height:88vh;padding:18px}
+dialog::backdrop{background:#0008}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.swatches{display:flex;gap:10px;flex-wrap:wrap}.swatches button{width:36px;height:36px;border-radius:50%;border:3px solid var(--card);cursor:pointer}
+.swatches button.on{outline:3px solid var(--tx)}
+</style>
+</head>
+<body>
+<header><h1 id="title">Bitácora TI</h1><p id="subtitle"></p></header>
+<main id="view"></main>
+<nav id="nav"></nav>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<script>
+"use strict";
+const KEY = "bitacora-ti-v1";
+const ACCENTS = ["#0f766e","#1d4ed8","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
+const STATUS = ["Abierto","En espera","Resuelto"];
+const PRIORITY = ["Alta","Media","Baja"];
+const blank = () => ({ title:"", theme:"auto", accent:ACCENTS[0], lastBackup:"", borrados:{}, casos:[], equipos:[], tareas:[], notas:[], contactos:[] });
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const color = c => /^#[0-9a-f]{6}$/i.test(c) ? c : ACCENTS[0];
+const iso = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const today = () => iso(new Date());
+const addDays = (date, n) => { const d = new Date(date + "T12:00"); d.setDate(d.getDate() + n); return iso(d); };
+const niceDate = s => /^\d{4}-\d\d-\d\d$/.test(s) ? new Date(s + "T12:00").toLocaleDateString("es", { day:"numeric", month:"short", year:"numeric" }) : "Sin fecha";
+
+/* Campos de cada sección: [clave, etiqueta, tipo, opciones] */
+const SCHEMA = {
+  casos: { one:"caso", many:"Casos de soporte", fields:[
+    ["titulo","¿Qué pasó?"],["estado","Estado","select",STATUS],["prioridad","Prioridad","select",PRIORITY],
+    ["lugar","Box, oficina o sector"],["quien","Quién lo pidió (funcionario)"],["equipo","Equipo","equipo"],
+    ["fecha","Fecha","date"],["detalle","Detalle del problema","textarea"],["solucion","Cómo se resolvió","textarea"]] },
+  equipos: { one:"equipo", many:"Inventario de equipos", fields:[
+    ["titulo","Nombre del equipo (ej.: PC Box 3)"],["tipo","Tipo","select",["PC","Notebook","Impresora","Red","Teléfono","UPS","Otro"]],
+    ["estado","Estado","select",["Operativo","Con falla","En reparación","De baja"]],["lugar","Ubicación"],["usuario","Quién lo usa"],
+    ["marca","Marca y modelo"],["serie","N° de serie o inventario"],["ip","Dirección IP"],["garantia","Garantía hasta","date"],["detalle","Características y observaciones","textarea"]] },
+  tareas: { one:"pendiente", many:"Pendientes y mantenciones", fields:[
+    ["titulo","¿Qué hay que hacer?"],["fecha","Fecha","date"],["prioridad","Prioridad","select",PRIORITY],
+    ["cada","Se repite","select",[["0","No se repite"],["7","Cada semana"],["30","Cada 30 días"],["90","Cada 3 meses"],["180","Cada 6 meses"],["365","Cada año"]]],
+    ["detalle","Detalle","textarea"]] },
+  notas: { one:"nota", many:"Notas y procedimientos", fields:[
+    ["titulo","Título"],["categoria","Categoría","select",["Procedimiento","Red","Sistemas","Reunión","Compra","General"]],["detalle","Contenido","textarea"]] },
+  contactos: { one:"contacto", many:"Contactos", fields:[
+    ["titulo","Nombre"],["cargo","Cargo o empresa"],["fono","Teléfono o anexo","tel"],["correo","Correo","email"],["detalle","Notas","textarea"]] }
+};
+const LISTS = Object.keys(SCHEMA);
+
+/* Acepta solo datos con la forma esperada (al cargar y al restaurar). */
+function clean(raw) {
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.casos) || !Array.isArray(raw.equipos)) return null;
+  const d = blank();
+  for (const k of ["title","theme","accent","lastBackup"]) if (typeof raw[k] === "string") d[k] = raw[k];
+  for (const list of LISTS) d[list] = (Array.isArray(raw[list]) ? raw[list] : [])
+    .filter(x => x && typeof x === "object" && /^[a-z0-9]+$/i.test(x.id))
+    .map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v ?? "")])));
+  d.accent = color(d.accent);
+  d.borrados = Object.fromEntries(Object.entries(raw.borrados && typeof raw.borrados === "object" ? raw.borrados : {})
+    .filter(([k, v]) => /^[a-z0-9]+$/i.test(k) && Number.isFinite(v)));
+  return d;
+}
+
+let data = blank(), storageOk = true;
+try {
+  const saved = localStorage.getItem(KEY);
+  if (saved) {
+    const c = clean(JSON.parse(saved));
+    if (c) data = c; else throw new Error("formato");
+  }
+} catch (e) { storageOk = false; }
+
+/* Si no se pudo leer lo guardado, no se sobrescribe. */
+function persist() {
+  if (!storageOk) return;
+  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; }
+}
+function save() { persist(); scheduleSync(); }
+const stamp = old => String(Math.max(Date.now(), Number(old?.mod || 0) + 1));
+const forget = id => {
+  const item = LISTS.flatMap(l => data[l]).find(x => x.id === id);
+  data.borrados[id] = Math.max(Date.now(), Number(item?.mod || 0) + 1);
+};
+
+let tab = "home", query = "", filter = "";
+
+const find = (list, id) => data[list].find(x => x.id === id);
+const rank = p => { const i = PRIORITY.indexOf(p); return i < 0 ? 1 : i; };
+const openCases = () => data.casos.filter(c => c.estado !== "Resuelto")
+  .sort((a, b) => rank(a.prioridad) - rank(b.prioridad) || String(a.fecha).localeCompare(String(b.fecha)));
+const pendingTasks = () => data.tareas.filter(t => t.hecha !== "si").sort((a, b) => (a.fecha || "9999").localeCompare(b.fecha || "9999"));
+const badEquipment = () => data.equipos.filter(e => e.estado === "Con falla" || e.estado === "En reparación");
+
+function sorted(list) {
+  if (list === "casos") return [...openCases(), ...data.casos.filter(c => c.estado === "Resuelto").sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))];
+  if (list === "tareas") return [...pendingTasks(), ...data.tareas.filter(t => t.hecha === "si").reverse()];
+  return [...data[list]].sort((a, b) => String(a.titulo).localeCompare(String(b.titulo), "es", { numeric:true }));
+}
+
+const join = (...parts) => parts.filter(Boolean).map(esc).join(" · ");
+const card = (list, x, tone, sub, extra = "") => `<button class="card" style="--c:${tone}" data-act="edit" data-list="${list}" data-id="${x.id}">
+  <div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${sub}</div>${extra}</div></button>`;
+const CARDS = {
+  casos: x => card("casos", x, x.estado === "Resuelto" ? "var(--ok)" : x.prioridad === "Alta" ? "var(--bad)" : "var(--warn)",
+    join(x.estado, "Prioridad " + String(x.prioridad).toLowerCase(), niceDate(x.fecha), x.lugar, x.quien, find("equipos", x.equipo)?.titulo)),
+  equipos: x => card("equipos", x, x.estado === "Operativo" ? "var(--ok)" : x.estado === "De baja" ? "var(--line)" : "var(--bad)",
+    join(x.tipo, x.estado, x.lugar, x.usuario, x.ip && "IP " + x.ip)),
+  tareas: x => {
+    const done = x.hecha === "si", late = !done && x.fecha && x.fecha < today();
+    return `<div class="card" style="--c:${done ? "var(--ok)" : late ? "var(--bad)" : "var(--acc)"}">
+      <button class="btn alt" data-act="done" data-id="${x.id}" aria-label="${done ? "Marcar pendiente" : "Marcar hecha"}">${done ? "✓" : "○"}</button>
+      <div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${join(niceDate(x.fecha), late && "atrasada", Number(x.cada) > 0 && "se repite")}</div></div>
+      <button class="btn alt" data-act="edit" data-list="tareas" data-id="${x.id}">Editar</button></div>`;
+  },
+  notas: x => card("notas", x, "var(--acc)", esc(x.categoria), `<div class="note">${esc(String(x.detalle ?? "").slice(0, 160))}${String(x.detalle ?? "").length > 160 ? "…" : ""}</div>`),
+  contactos: x => card("contactos", x, "var(--line)", join(x.cargo, x.fono, x.correo))
+};
+
+const empty = t => `<div class="empty">${t}</div>`;
+const head = (title, list) => `<h2>${title}${list ? `<button class="btn" data-act="new" data-list="${list}">+ Agregar</button>` : ""}</h2>`;
+
+const FILTERS = { casos:["estado", STATUS], equipos:["estado", ["Operativo","Con falla","En reparación","De baja"]], notas:["categoria", SCHEMA.notas.fields[1][3]] };
+
+/* Texto donde busca el buscador, incluido el nombre del equipo del caso. */
+const haystack = x => Object.entries(x).filter(([k]) => k !== "id").map(([, v]) => v).join(" ") + " " + (find("equipos", x.equipo)?.titulo || "");
+
+function results() {
+  const q = query.toLowerCase(), key = FILTERS[tab]?.[0];
+  const list = sorted(tab).filter(x => (!filter || x[key] === filter) && haystack(x).toLowerCase().includes(q));
+  return list.map(CARDS[tab]).join("") || empty(q || filter ? "Sin resultados." : "Todavía no hay nada.");
+}
+
+function listView() {
+  const f = FILTERS[tab];
+  return head(SCHEMA[tab].many, tab)
+    + `<input type="search" id="search" placeholder="Buscar" value="${esc(query)}" aria-label="Buscar">`
+    + (f ? `<div class="chips">${["", ...f[1]].map(v => `<button class="${v === filter ? "on" : ""}" data-act="filter" data-id="${esc(v)}">${esc(v || "Todos")}</button>`).join("")}</div>` : "<br><br>")
+    + `<div id="results">${results()}</div>`;
+}
+
+function monthReport() {
+  const month = today().slice(0, 7);
+  const cases = data.casos.filter(c => String(c.fecha).startsWith(month));
+  const solved = cases.filter(c => c.estado === "Resuelto");
+  return [`Informe de soporte ${month}`, `Casos registrados: ${cases.length}`, `Resueltos: ${solved.length}`, `Sin resolver: ${cases.length - solved.length}`, "",
+    ...cases.map(c => `- [${c.estado}] ${niceDate(c.fecha)} ${c.titulo}${c.lugar ? " (" + c.lugar + ")" : ""}${c.solucion ? ": " + c.solucion : ""}`)].join("\n");
+}
+
+const views = {
+  home() {
+    const cases = openCases(), tasks = pendingTasks(), bad = badEquipment();
+    const due = tasks.filter(t => t.fecha && t.fecha <= addDays(today(), 7));
+    const soon = data.equipos.filter(e => e.garantia && e.garantia >= today() && e.garantia <= addDays(today(), 60));
+    const old = !data.lastBackup || data.lastBackup < addDays(today(), -14);
+    const total = LISTS.reduce((t, l) => t + data[l].length, 0);
+    return `<div class="tiles">${[["casos",cases.length,"Casos abiertos"],["tareas",tasks.length,"Pendientes"],["equipos",bad.length,"Equipos con problema"]]
+        .map(([id, n, t]) => `<button data-act="tab" data-id="${id}"><b>${n}</b>${t}</button>`).join("")}</div>
+      <div class="row" style="justify-content:stretch"><button class="btn" style="flex:1" data-act="new" data-list="casos">+ Caso</button><button class="btn alt" style="flex:1" data-act="new" data-list="notas">+ Nota</button></div>`
+      + (total && old ? `<div class="card" style="--c:var(--warn);margin-top:12px"><div class="grow sub">Hace tiempo que no guardas un respaldo.</div><button class="btn alt" data-act="export">Respaldar</button></div>` : "")
+      + head("Casos abiertos") + (cases.slice(0, 5).map(CARDS.casos).join("") || empty("No hay casos abiertos."))
+      + head("Para estos 7 días") + (due.map(CARDS.tareas).join("") || empty("Nada pendiente."))
+      + (soon.length ? head("Garantías por vencer") + soon.map(CARDS.equipos).join("") : "");
+  },
+  casos: listView, equipos: listView, tareas: listView, notas: listView,
+  more() {
+    return head("PC y celular")
+      + (sync ? `<p class="sub">Conectado a ${esc(sync.repo)}. <span id="syncState">${esc(syncState)}</span></p>
+          <div class="row" style="justify-content:flex-start"><button class="btn" data-act="syncNow">Sincronizar ahora</button><button class="btn alt" data-act="syncOff">Desconectar</button></div>`
+        : `<p class="sub">Conecta este aparato para ver los mismos datos en el PC y en el celular.</p><button class="btn" data-act="syncOn">Conectar</button>`)
+      + head("Contactos", "contactos") + (sorted("contactos").map(CARDS.contactos).join("") || empty("Sin contactos."))
+      + head("Informes")
+      + `<div class="row" style="justify-content:flex-start"><button class="btn alt" data-act="report">Informe del mes</button>
+        <button class="btn alt" data-act="csv" data-id="casos">Casos a Excel</button><button class="btn alt" data-act="csv" data-id="equipos">Inventario a Excel</button></div>`
+      + head("Respaldo")
+      + `<p class="sub">Los datos se guardan en este aparato. Último respaldo: ${data.lastBackup ? niceDate(data.lastBackup) : "nunca"}.</p>
+        <div class="row" style="justify-content:flex-start"><button class="btn" data-act="export">Guardar copia</button><button class="btn alt" data-act="copy">Copiar</button>
+        <button class="btn alt" data-act="import">Restaurar archivo</button><button class="btn alt" data-act="paste">Pegar respaldo</button><button class="btn del" data-act="wipe">Borrar todo</button></div>`
+      + head("Apariencia")
+      + `<div class="swatches">${ACCENTS.map(c => `<button style="background:${c}" class="${c === data.accent ? "on" : ""}" data-act="accent" data-id="${c}" aria-label="Color ${c}"></button>`).join("")}</div>
+        <label>Otro color<input type="color" data-set="accent" value="${color(data.accent)}"></label>
+        <label>Modo<select data-set="theme">${[["auto","Automático"],["light","Claro"],["dark","Oscuro"]].map(([v, t]) => `<option value="${v}" ${v === data.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Bitácora TI"></label>
+        <p class="sub">Importante: no anotes contraseñas ni datos de pacientes. En este aparato la información no está cifrada: usa bloqueo de pantalla.</p>`;
+  }
+};
+
+const TABS = [["home","🏠","Inicio"],["casos","🛠️","Casos"],["equipos","🖥️","Equipos"],["tareas","✅","Pendientes"],["notas","📝","Notas"],["more","☰","Más"]];
+const dark = window.matchMedia("(prefers-color-scheme: dark)");
+
+function applyTheme() {
+  const root = document.documentElement;
+  root.dataset.theme = data.theme === "auto" ? (dark.matches ? "dark" : "light") : data.theme;
+  root.style.setProperty("--acc", color(data.accent));
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color(data.accent).slice(i, i + 2), 16));
+  const ink = r * .299 + g * .587 + b * .114 > 160 ? "#111" : "#fff";
+  $("header").style.color = ink;
+  for (const el of document.querySelectorAll(".btn:not(.alt):not(.del)")) el.style.color = ink;
+}
+
+function render() {
+  $("#view").innerHTML = views[tab]();
+  $("#nav").innerHTML = TABS.map(([id, icon, label]) => `<button class="${id === tab ? "on" : ""}" data-act="tab" data-id="${id}"><span>${icon}</span>${label}</button>`).join("");
+  $("#title").textContent = data.title || "Bitácora TI";
+  $("#subtitle").textContent = storageOk ? new Date().toLocaleDateString("es", { weekday:"long", day:"numeric", month:"long" })
+    : "⚠️ No se puede guardar en este navegador";
+  applyTheme();
+}
+
+/* ---------- Sincronización cifrada con un repositorio privado de GitHub ---------- */
+const SYNC_KEY = "bitacora-ti-sync";
+let sync = null, syncState = "", busy = false, again = false, timer = 0;
+try { sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
+
+const b64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
+const unb64 = text => Uint8Array.from(atob(text.replace(/\s/g, "")), c => c.charCodeAt(0));
+
+async function makeKey(pass, salt) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name:"PBKDF2", salt, iterations:310000, hash:"SHA-256" }, base, { name:"AES-GCM", length:256 }, false, ["encrypt","decrypt"]);
+}
+async function seal(obj, pass, salt) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const out = await crypto.subtle.encrypt({ name:"AES-GCM", iv }, await makeKey(pass, salt), new TextEncoder().encode(JSON.stringify(obj)));
+  return JSON.stringify({ v:1, salt: b64(salt), iv: b64(iv), data: b64(new Uint8Array(out)) });
+}
+async function unseal(text, pass) {
+  const box = JSON.parse(text), salt = unb64(box.salt);
+  try {
+    const out = await crypto.subtle.decrypt({ name:"AES-GCM", iv: unb64(box.iv) }, await makeKey(pass, salt), unb64(box.data));
+    return { salt, obj: JSON.parse(new TextDecoder().decode(out)) };
+  } catch (e) { throw new Error("La clave de cifrado no coincide."); }
+}
+
+/* Une dos copias: gana el cambio más nuevo y los borrados se respetan. */
+function merge(a, b) {
+  const borrados = { ...a.borrados };
+  for (const [id, t] of Object.entries(b.borrados)) borrados[id] = Math.max(t, borrados[id] || 0);
+  const out = { borrados };
+  for (const list of LISTS) {
+    const byId = new Map(a[list].map(x => [x.id, x]));
+    for (const x of b[list]) {
+      const mine = byId.get(x.id);
+      if (!mine || Number(x.mod || 0) > Number(mine.mod || 0)) byId.set(x.id, x);
+    }
+    out[list] = [...byId.values()].filter(x => !(x.id in borrados) || Number(x.mod || 0) > borrados[x.id]);
+  }
+  return out;
+}
+/* Forma estable para saber si dos copias son iguales. */
+const print = d => JSON.stringify([Object.entries(d.borrados).sort(),
+  LISTS.map(l => [...d[l]].sort((a, b) => a.id.localeCompare(b.id)).map(x => Object.entries(x).sort()))]);
+
+async function github(path, options = {}) {
+  const res = await fetch("https://api.github.com/repos/" + sync.repo + path, { cache:"no-store", ...options,
+    headers: { Accept:"application/vnd.github+json", Authorization:"Bearer " + sync.token } });
+  if (res.status === 401) throw new Error("El código de acceso no es válido o venció.");
+  if (res.status === 403) throw new Error("El código no tiene permiso para escribir, o hubo demasiados intentos.");
+  return res;
+}
+
+async function syncOnce() {
+  const file = "/contents/datos.json";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await github(file);
+    let remote = null, sha, salt = crypto.getRandomValues(new Uint8Array(16));
+    if (res.ok) {
+      const meta = await res.json();
+      sha = meta.sha;
+      const content = meta.content || (await (await github("/git/blobs/" + sha)).json()).content;
+      const opened = await unseal(new TextDecoder().decode(unb64(content)), sync.pass);
+      salt = opened.salt;
+      remote = clean(opened.obj);
+      if (!remote) throw new Error("La copia de internet está dañada.");
+    } else if (res.status !== 404) throw new Error("GitHub respondió " + res.status + ".");
+    else if (!(await github("")).ok) throw new Error("No se encuentra el repositorio o el código no tiene acceso.");
+
+    /* Con un formulario abierto no se cambian los datos: se intenta después. */
+    if (dlg.open || !sync) return false;
+    const merged = remote ? merge(data, remote) : merge(data, blank());
+    const changed = print(merged) !== print(data);
+    Object.assign(data, merged);
+    if (changed) { persist(); refresh(); }
+    if (remote && print(merged) === print(remote)) return true;
+
+    const body = { message:"sincronizar", content: btoa(await seal(merged, sync.pass, salt)), sha };
+    const put = await github(file, { method:"PUT", body: JSON.stringify(body) });
+    if (put.ok) return true;
+    if (put.status !== 409 && put.status !== 422) throw new Error(put.status === 404 ? "El código no tiene permiso para escribir." : "No se pudo subir (" + put.status + ").");
+  }
+  throw new Error("Otro aparato está guardando. Se intentará de nuevo.");
+}
+
+function setState(text) {
+  syncState = text;
+  const el = $("#syncState");
+  if (el) el.textContent = text;
+}
+/* No se redibuja mientras se escribe en el buscador o en un ajuste. */
+function refresh() {
+  if (!["INPUT","SELECT","TEXTAREA"].includes(document.activeElement?.tagName)) render();
+}
+async function syncNow() {
+  if (!sync || !storageOk) return;
+  if (busy) { again = true; return; }
+  busy = true;
+  setState("Sincronizando…");
+  try {
+    if (await syncOnce()) setState("Sincronizado " + new Date().toLocaleTimeString("es", { hour:"2-digit", minute:"2-digit" }));
+    else { setState("Pendiente"); scheduleSync(); }
+  } catch (e) {
+    setState(e instanceof TypeError ? "Sin conexión. Se subirá cuando vuelva." : e.message);
+  }
+  busy = false;
+  if (again) { again = false; scheduleSync(); }
+}
+function scheduleSync() { if (!sync) return; clearTimeout(timer); timer = setTimeout(syncNow, 3000); }
+
+function connect(v) {
+  const next = { repo: v.repo.trim(), token: v.token.trim(), pass: v.pass };
+  if (!/^[\w.-]+\/[\w.-]+$/.test(next.repo) || !next.token || next.pass.length < 8) {
+    setTimeout(() => ask("No se conectó", "<p>Revisa el repositorio, pega el código y usa una clave de 8 letras o más.</p>", ""));
+    return;
+  }
+  sync = next;
+  try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {}
+  setTimeout(syncNow);
+}
+function disconnect() {
+  sync = null; syncState = ""; clearTimeout(timer);
+  try { localStorage.removeItem(SYNC_KEY); } catch (e) {}
+}
+
+/* ---------- Formularios ---------- */
+const dlg = $("#dlg");
+
+function field([key, label, type = "text", options], value) {
+  if (type === "equipo") { type = "select"; options = [["", "Ninguno"], ...sorted("equipos").map(e => [e.id, e.titulo])]; }
+  if (type === "select") return `<label>${label}<select name="${key}">${options.map(o => Array.isArray(o) ? o : [o, o])
+    .map(([v, t]) => `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  if (type === "textarea") return `<label>${label}<textarea name="${key}" rows="4">${esc(value)}</textarea></label>`;
+  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}"></label>`;
+}
+
+function ask(title, body, ok, onOk, onDelete) {
+  dlg.innerHTML = `<form novalidate><h2>${title}</h2>${body}<p class="sub" style="color:var(--bad)" id="err"></p><div class="row">
+    ${onDelete ? `<button type="button" class="btn del" id="del">Borrar</button>` : ""}
+    <button type="button" class="btn alt" id="cancel">Cerrar</button>${ok ? `<button type="submit" class="btn">${ok}</button>` : ""}</div></form>`;
+  const form = dlg.querySelector("form");
+  const submit = e => {
+    e.preventDefault();
+    const error = onOk && onOk(Object.fromEntries(new FormData(form)));
+    if (error) { $("#err").textContent = error; return; }
+    dlg.close(); save(); render();
+  };
+  form.onsubmit = submit;
+  /* Algunos visores bloquean el envío de formularios: se usa también el clic. */
+  const okButton = form.querySelector("[type=submit]");
+  if (okButton) okButton.onclick = submit;
+  $("#cancel").onclick = () => dlg.close();
+  if (onDelete) $("#del").onclick = e => {
+    if (e.target.dataset.sure) { onDelete(); dlg.close(); save(); render(); }
+    else { e.target.dataset.sure = 1; e.target.textContent = "¿Seguro? Toca otra vez"; }
+  };
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+  applyTheme();
+}
+
+function edit(list, item, preset = {}) {
+  const { one, fields } = SCHEMA[list];
+  const isNew = !item;
+  const start = item || { fecha: today(), prioridad:"Media", estado: list === "equipos" ? "Operativo" : "Abierto", cada:"0", ...preset };
+  let history = "";
+  if (!isNew && list === "equipos") {
+    const cases = data.casos.filter(c => c.equipo === item.id);
+    history = `<h2>Historial de fallas<button type="button" class="btn alt" data-act="caseFor" data-id="${item.id}">+ Caso</button></h2>`
+      + (cases.map(CARDS.casos).join("") || empty("Sin casos en este equipo."))
+      + (cases.length ? `<p class="sub">Tiene historial, por eso no se borra. Si ya no se usa, cambia su estado a "De baja".</p>` : "");
+  }
+  ask((isNew ? "Agregar " : "Editar ") + one, fields.map(f => field(f, start[f[0]] ?? "")).join("") + history, "Guardar",
+    values => {
+      values.titulo = values.titulo.trim();
+      if (!values.titulo) return "Falta completar el primer campo.";
+      if (isNew) data[list].push({ ...preset, ...values, id: uid(), mod: stamp() });
+      else Object.assign(item, values, { mod: stamp(item) });
+    },
+    /* Un equipo con casos no se borra, para no perder su historial. */
+    isNew || (list === "equipos" && data.casos.some(c => c.equipo === item.id)) ? null : () => { forget(item.id); data[list] = data[list].filter(x => x !== item); });
+}
+
+/* Al completar una mantención repetida se crea la siguiente; al deshacer se quita. */
+function toggleTask(id) {
+  const t = find("tareas", id);
+  if (t.hecha === "si") {
+    t.hecha = "";
+    for (const x of data.tareas) if (x.origen === t.id && x.hecha !== "si") forget(x.id);
+    data.tareas = data.tareas.filter(x => !(x.origen === t.id && x.hecha !== "si"));
+  } else {
+    t.hecha = "si";
+    const every = Number(t.cada);
+    const next = t.id + "r";
+    if (every > 0 && !find("tareas", next)) data.tareas.push({ ...t, id: next, hecha:"", origen: t.id, fecha: addDays(today(), every), mod: stamp() });
+  }
+  t.mod = stamp(t);
+  save();
+}
+
+/* CSV con ; (Excel en español). Se protege contra fórmulas. */
+function csv(list) {
+  const fields = SCHEMA[list].fields;
+  const cell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  return "﻿" + [fields.map(f => cell(f[1])).join(";"), ...sorted(list).map(x =>
+    fields.map(([k, , type]) => cell(type === "equipo" ? find("equipos", x[k])?.titulo : x[k])).join(";"))].join("\r\n");
+}
+
+/* Devuelve false si el archivo no se pudo entregar. */
+async function download(filename, text, type) {
+  /* En la APK, Android pregunta dónde guardar. */
+  if (window.Android) return new Promise(done => {
+    window.onSaved = done;
+    window.Android.save(filename, type, text);
+  });
+  if (window.claude?.use) {
+    try {
+      const downloads = await window.claude.use("downloads");
+      if (!downloads) throw new Error("no disponible");
+      await downloads.save({ filename, data: text });
+      return true;
+    } catch (e) { ask("No se descargó", "<p>Usa el botón Copiar.</p>", ""); return false; }
+  }
+  const file = new File([text], filename, { type });
+  if (navigator.canShare?.({ files:[file] })) {
+    try { await navigator.share({ files:[file] }); return true; }
+    catch (e) { if (e.name === "AbortError") return false; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return true;
+}
+
+function copyText(text, title) {
+  const show = () => ask(title, `<textarea rows="10" readonly>${esc(text)}</textarea><p class="sub">Mantén presionado el texto para copiarlo.</p>`, "");
+  if (window.Android) { window.Android.copy(text); return ask("Copiado", "<p>Ya puedes pegarlo en un correo o documento.</p>", ""); }
+  if (!navigator.clipboard) return show();
+  navigator.clipboard.writeText(text).then(() => ask("Copiado", "<p>Ya puedes pegarlo en un correo o documento.</p>", ""), show);
+}
+
+function restore(text) {
+  let c = null;
+  try { c = clean(JSON.parse(text)); } catch (e) {}
+  if (!c) return "Ese texto no es un respaldo válido.";
+  /* Lo restaurado manda también sobre lo que hay en internet. */
+  const now = Date.now(), keep = new Set();
+  for (const list of LISTS) for (const x of c[list]) { x.mod = String(now); keep.add(x.id); }
+  c.borrados = { ...data.borrados };
+  for (const list of LISTS) for (const x of data[list]) if (!keep.has(x.id)) c.borrados[x.id] = now;
+  for (const id of keep) delete c.borrados[id];
+  data = c; storageOk = true;
+}
+
+const goto = id => { tab = id; query = ""; filter = ""; window.scrollTo(0, 0); };
+const actions = {
+  tab: goto,
+  new: (id, el) => edit(el.dataset.list),
+  edit: (id, el) => { const item = find(el.dataset.list, id); if (item) edit(el.dataset.list, item); },
+  caseFor: id => edit("casos", null, { equipo: id, lugar: find("equipos", id)?.lugar || "" }),
+  done: toggleTask,
+  filter: id => { filter = id; },
+  accent: id => { data.accent = id; save(); },
+  report: () => copyText(monthReport(), "Informe del mes"),
+  csv: id => download(id + "-" + today() + ".csv", csv(id), "text/csv"),
+  export: async () => {
+    if (await download("bitacora-ti-" + today() + ".json", JSON.stringify({ ...data, lastBackup: today() }), "application/json")) {
+      data.lastBackup = today(); save(); render();
+    }
+  },
+  copy: () => copyText(JSON.stringify(data), "Copia este texto"),
+  import: () => $("#file").click(),
+  paste: () => ask("Pegar respaldo", `<p class="sub">Reemplaza todo lo que hay ahora.</p><textarea name="text" rows="8"></textarea>`, "Restaurar", v => restore(v.text)),
+  wipe: () => ask("Borrar todo", "<p>Se borra todo <b>de este aparato</b> y se desconecta la sincronización. La copia de internet no se toca.</p>", "Sí, borrar", () => { disconnect(); data = blank(); storageOk = true; }),
+  syncOn: () => ask("Conectar sincronización",
+    field(["repo","Repositorio privado","text"], sync?.repo || "GESkritch/bitacora-datos")
+    + field(["token","Código de acceso de GitHub","password"], "")
+    + field(["pass","Tu clave de cifrado (mínimo 8 letras, igual en todos tus aparatos)","password"], "")
+    + `<p class="sub">No uses la contraseña de tu correo ni la del trabajo. Si la olvidas, no se puede recuperar la copia de internet.</p>`,
+    "Conectar", v => { connect(v); }),
+  syncNow: () => { syncNow(); },
+  syncOff: () => { disconnect(); }
+};
+
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (!el) return;
+  actions[el.dataset.act](el.dataset.id, el);
+  if (!dlg.open) render();
+});
+document.addEventListener("input", e => {
+  if (e.target.id === "search") { query = e.target.value; $("#results").innerHTML = results(); }
+});
+document.addEventListener("change", e => {
+  const key = e.target.dataset.set;
+  if (!key) return;
+  data[key] = e.target.value.trim(); save(); render();
+});
+$("#file").addEventListener("change", async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  e.target.value = "";
+  ask("Restaurar respaldo", "<p>Esto reemplaza todo lo que hay ahora.</p>", "Restaurar", () => restore(text));
+});
+dark.addEventListener("change", applyTheme);
+/* Botón "atrás" de Android: cierra el formulario o vuelve a Inicio. */
+window.goBack = () => {
+  if (dlg.open) { dlg.close(); return true; }
+  if (tab !== "home") { goto("home"); render(); return true; }
+  return false;
+};
+
+render();
+navigator.storage?.persist?.().catch(() => {});
+syncNow();
+setInterval(() => { if (!document.hidden) syncNow(); }, 60000);
+document.addEventListener("visibilitychange", () => syncNow());
+window.addEventListener?.("online", syncNow);
+/* Otra pestaña del mismo navegador cambió los datos. */
+window.addEventListener?.("storage", e => {
+  if (e.key !== KEY || !e.newValue) return;
+  try { const c = clean(JSON.parse(e.newValue)); if (c) { Object.assign(data, merge(data, c)); refresh(); } } catch (x) {}
+});
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
