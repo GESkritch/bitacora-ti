@@ -76,6 +76,7 @@ nav svg{display:block;width:23px;height:23px;margin:0 auto 3px;fill:none;stroke:
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
+const VERSION = "1.3";
 const ACCENTS = ["#0f766e","#1d4ed8","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
@@ -281,7 +282,8 @@ const views = {
         <p class="sub">No anotes datos de pacientes. En este aparato la información no está cifrada: usa bloqueo de pantalla.</p>`;
     const row = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
     return `<h2>Anotaciones</h2><div class="menu">${row("tab","tareas","Pendientes y mantenciones", pendingTasks().length)}${row("page","contactos","Contactos", data.contactos.length)}</div>
-      <h2>Herramientas</h2><div class="menu">${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>`;
+      <h2>Herramientas</h2><div class="menu">${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>
+      <p class="empty">Bitácora TI · versión ${VERSION}</p>`;
   }
 };
 
