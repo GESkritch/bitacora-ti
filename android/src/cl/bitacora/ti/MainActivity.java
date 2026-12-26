@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     private static final String HOME = "https://geskritch.github.io/bitacora-ti/";
     private static final String OLD = "file:///android_asset/migrar.html";
     private WebView web;
+    private FrameLayout root;
     private ValueCallback<Uri[]> chooser;
     private String pending;
 
@@ -65,8 +66,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(15, 118, 110));
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(37, 99, 235));
         root.addView(web);
         /* Desde Android 15 la pantalla llega hasta los bordes: se deja margen para las barras y el teclado. */
         if (Build.VERSION.SDK_INT >= 30) {
@@ -100,6 +101,12 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void migrated() { prefs().edit().remove("datos").remove("sync").putBoolean("migrado", true).apply(); }
+
+        /* La barra superior sigue el color elegido en la app. */
+        @JavascriptInterface
+        public void bar(String color) {
+            runOnUiThread(() -> root.setBackgroundColor(Color.parseColor(color)));
+        }
 
         @JavascriptInterface
         public void save(String name, String type, String text) {

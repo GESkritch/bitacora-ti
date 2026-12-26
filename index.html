@@ -65,6 +65,19 @@ nav svg{display:block;width:23px;height:23px;margin:0 auto 3px;fill:none;stroke:
 .menu button:last-child{border-bottom:0}
 .menu span{color:var(--mut);font-size:.85rem}
 .link{background:none;border:0;color:var(--mut);font:inherit;padding:4px 0;cursor:pointer}
+/* Más color */
+body{background:color-mix(in srgb,var(--acc) 9%,var(--bg))}
+:root[data-theme="dark"]{--bg:#0b0d17;--card:#171a2b;--line:#2b2f47}
+header{background:linear-gradient(120deg,var(--acc),#7c3aed);border-radius:0 0 20px 20px}
+.btn:not(.alt):not(.del){background:linear-gradient(120deg,var(--acc),#7c3aed)}
+.tiles button{color:#fff;background:linear-gradient(135deg,#2563eb,#06b6d4)}
+.tiles button:nth-child(2){background:linear-gradient(135deg,#ea580c,#f59e0b)}
+.tiles button:nth-child(3){background:linear-gradient(135deg,#db2777,#8b5cf6)}
+.tiles b{color:#fff}
+.card{border-width:0 0 0 5px}
+h2{color:color-mix(in srgb,var(--acc) 70%,var(--tx))}
+.chips button.on{background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:none}
+nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);border-radius:14px;width:46px;height:27px;padding:2px 0}
 </style>
 </head>
 <body>
@@ -76,8 +89,8 @@ nav svg{display:block;width:23px;height:23px;margin:0 auto 3px;fill:none;stroke:
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "1.3";
-const ACCENTS = ["#0f766e","#1d4ed8","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
+const VERSION = "1.4";
+const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
 const blank = () => ({ title:"", theme:"auto", accent:ACCENTS[0], lastBackup:"", borrados:{}, casos:[], equipos:[], tareas:[], notas:[], contactos:[] });
@@ -121,6 +134,7 @@ function clean(raw) {
     .filter(x => x && typeof x === "object" && /^[a-z0-9]+$/i.test(x.id))
     .map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v ?? "")])));
   d.accent = color(d.accent);
+  if (d.accent === "#0f766e") d.accent = ACCENTS[0]; /* antiguo color por defecto */
   d.borrados = Object.fromEntries(Object.entries(raw.borrados && typeof raw.borrados === "object" ? raw.borrados : {})
     .filter(([k, v]) => /^[a-z0-9]+$/i.test(k) && Number.isFinite(v)));
   return d;
@@ -299,6 +313,7 @@ function applyTheme() {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(color(data.accent).slice(i, i + 2), 16));
   const ink = r * .299 + g * .587 + b * .114 > 160 ? "#111" : "#fff";
   $("header").style.color = ink;
+  window.Android?.bar?.(color(data.accent));
   for (const el of document.querySelectorAll(".btn:not(.alt):not(.del)")) el.style.color = ink;
 }
 
