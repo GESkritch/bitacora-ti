@@ -9,8 +9,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon-192.png">
 <style>
-:root{--acc:#0f766e;--bg:#f3f6f6;--card:#fff;--tx:#161d1c;--mut:#5d6b69;--line:#dde6e4;--bad:#c62828;--warn:#a85b00;--ok:#1b7f45;color-scheme:light}
-:root[data-theme="dark"]{--bg:#0e1313;--card:#182020;--tx:#ecf3f2;--mut:#97a8a5;--line:#2a3635;--bad:#ff7b7b;--warn:#ffb74d;--ok:#5fd694;color-scheme:dark}
+:root{--acc:#0f766e;--bg:#f6f6f7;--card:#fff;--tx:#1c1c1e;--mut:#6b6b70;--line:#e7e7ea;--bad:#c62828;--warn:#a85b00;--ok:#1b7f45;color-scheme:light}
+:root[data-theme="dark"]{--bg:#111113;--card:#1c1c1f;--tx:#f2f2f4;--mut:#a0a0a8;--line:#2c2c31;--bad:#ff7b7b;--warn:#ffb74d;--ok:#5fd694;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif}
 header{background:var(--acc);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px}
@@ -49,6 +49,22 @@ dialog::backdrop{background:#0008}
 .row{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
 .swatches{display:flex;gap:10px;flex-wrap:wrap}.swatches button{width:36px;height:36px;border-radius:50%;border:3px solid var(--card);cursor:pointer}
 .swatches button.on{outline:3px solid var(--tx)}
+/* Diseño simple: más aire y menos bordes */
+header{padding-bottom:12px}header h1{font-size:1.15rem}header p{font-size:.8rem;opacity:.8}
+main{padding-top:14px}
+h2{margin:22px 0 10px;font-size:.95rem}
+.card{border-width:0 0 0 3px;border-radius:14px;padding:14px;margin-bottom:10px;box-shadow:0 1px 3px #0000000f}
+.tiles button{border:0;border-radius:14px;padding:14px 4px;color:var(--mut);box-shadow:0 1px 3px #0000000f}
+.tiles b{color:var(--tx)}
+nav button{font-size:.72rem;padding:9px 0 8px}
+nav button.on{color:var(--acc);box-shadow:none}
+nav svg{display:block;width:23px;height:23px;margin:0 auto 3px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+:root[data-theme="dark"] nav button.on{color:var(--tx)}
+.menu{background:var(--card);border-radius:14px;overflow:hidden;box-shadow:0 1px 3px #0000000f}
+.menu button{display:flex;justify-content:space-between;gap:10px;width:100%;background:none;border:0;border-bottom:1px solid var(--line);padding:16px 14px;color:var(--tx);font:inherit;text-align:left;cursor:pointer}
+.menu button:last-child{border-bottom:0}
+.menu span{color:var(--mut);font-size:.85rem}
+.link{background:none;border:0;color:var(--mut);font:inherit;padding:4px 0;cursor:pointer}
 </style>
 </head>
 <body>
@@ -130,7 +146,7 @@ const forget = id => {
   data.borrados[id] = Math.max(Date.now(), Number(item?.mod || 0) + 1);
 };
 
-let tab = "home", query = "", filter = "";
+let tab = "home", page = "", query = "", filter = "";
 
 const find = (list, id) => data[list].find(x => x.id === id);
 const rank = p => { const i = PRIORITY.indexOf(p); return i < 0 ? 1 : i; };
@@ -211,7 +227,7 @@ function caseResults() {
 
 function listView() {
   const f = FILTERS[tab];
-  return head(SCHEMA[tab].many, tab)
+  return (tab === "tareas" ? `<button class="link" data-act="tab" data-id="more">‹ Más</button>` : "") + head(SCHEMA[tab].many, tab)
     + `<input type="search" id="search" placeholder="Buscar" value="${esc(query)}" aria-label="Buscar">`
     + (tab === "casos" ? `<div class="chips">${[["", "Por hacer (" + openCases().length + ")"], ["old", "Casos anteriores (" + solvedCases().length + ")"]]
         .map(([v, t]) => `<button class="${v === filter ? "on" : ""}" data-act="filter" data-id="${v}">${t}</button>`).join("")}</div>`
@@ -244,28 +260,34 @@ const views = {
   },
   casos: listView, equipos: listView, tareas: listView, notas: listView,
   more() {
-    return head("PC y celular")
+    const back = `<button class="link" data-act="page" data-id="">‹ Más</button>`;
+    if (page === "contactos") return back + head("Contactos", "contactos") + (sorted("contactos").map(CARDS.contactos).join("") || empty("Sin contactos."));
+    if (page === "sync") return back + head("PC y celular")
       + (sync ? `<p class="sub">Conectado a ${esc(sync.repo)}. <span id="syncState">${esc(syncState)}</span></p>
           <div class="row" style="justify-content:flex-start"><button class="btn" data-act="syncNow">Sincronizar ahora</button><button class="btn alt" data-act="syncOff">Desconectar</button></div>`
-        : `<p class="sub">Conecta este aparato para ver los mismos datos en el PC y en el celular.</p><button class="btn" data-act="syncOn">Conectar</button>`)
-      + head("Contactos", "contactos") + (sorted("contactos").map(CARDS.contactos).join("") || empty("Sin contactos."))
-      + head("Informes")
-      + `<div class="row" style="justify-content:flex-start"><button class="btn alt" data-act="report">Informe del mes</button>
-        <button class="btn alt" data-act="csv" data-id="casos">Casos a Excel</button><button class="btn alt" data-act="csv" data-id="equipos">Inventario a Excel</button></div>`
-      + head("Respaldo")
+        : `<p class="sub">Conecta este aparato para ver los mismos datos en el PC y en el celular.</p><button class="btn" data-act="syncOn">Conectar</button>`);
+    if (page === "informes") return back + head("Informes")
+      + `<div class="menu"><button data-act="report">Informe del mes<span>Texto</span></button>
+        <button data-act="csv" data-id="casos">Casos<span>Excel</span></button><button data-act="csv" data-id="equipos">Inventario<span>Excel</span></button></div>`;
+    if (page === "respaldo") return back + head("Respaldo")
       + `<p class="sub">Los datos se guardan en este aparato. Último respaldo: ${data.lastBackup ? niceDate(data.lastBackup) : "nunca"}.</p>
-        <div class="row" style="justify-content:flex-start"><button class="btn" data-act="export">Guardar copia</button><button class="btn alt" data-act="copy">Copiar</button>
-        <button class="btn alt" data-act="import">Restaurar archivo</button><button class="btn alt" data-act="paste">Pegar respaldo</button><button class="btn del" data-act="wipe">Borrar todo</button></div>`
-      + head("Apariencia")
+        <div class="menu"><button data-act="export">Guardar copia</button><button data-act="copy">Copiar como texto</button>
+        <button data-act="import">Restaurar archivo</button><button data-act="paste">Pegar respaldo</button><button data-act="wipe" style="color:var(--bad)">Borrar todo</button></div>`;
+    if (page === "apariencia") return back + head("Apariencia")
       + `<div class="swatches">${ACCENTS.map(c => `<button style="background:${c}" class="${c === data.accent ? "on" : ""}" data-act="accent" data-id="${c}" aria-label="Color ${c}"></button>`).join("")}</div>
         <label>Otro color<input type="color" data-set="accent" value="${color(data.accent)}"></label>
         <label>Modo<select data-set="theme">${[["auto","Automático"],["light","Claro"],["dark","Oscuro"]].map(([v, t]) => `<option value="${v}" ${v === data.theme ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Bitácora TI"></label>
-        <p class="sub">Importante: no anotes contraseñas ni datos de pacientes. En este aparato la información no está cifrada: usa bloqueo de pantalla.</p>`;
+        <p class="sub">No anotes datos de pacientes. En este aparato la información no está cifrada: usa bloqueo de pantalla.</p>`;
+    const row = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
+    return `<h2>Anotaciones</h2><div class="menu">${row("tab","tareas","Pendientes y mantenciones", pendingTasks().length)}${row("page","contactos","Contactos", data.contactos.length)}</div>
+      <h2>Herramientas</h2><div class="menu">${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>`;
   }
 };
 
-const TABS = [["home","🏠","Inicio"],["casos","🛠️","Casos"],["equipos","🖥️","Equipos"],["tareas","✅","Pendientes"],["notas","📝","Notas"],["more","☰","Más"]];
+const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+const TABS = [["home","M4 11l8-7 8 7M6 10v10h12V10","Inicio"],["casos","M14 6a4 4 0 005 5l-9 9a2.1 2.1 0 01-3-3l9-9a4 4 0 00-2-2z","Casos"],
+  ["equipos","M3 5h18v11H3zM8 20h8M12 16v4","Equipos"],["notas","M6 3h9l4 4v14H6zM9 11h7M9 15h7","Notas"],["more","M4 7h16M4 12h16M4 17h16","Más"]];
 const dark = window.matchMedia("(prefers-color-scheme: dark)");
 
 function applyTheme() {
@@ -280,7 +302,7 @@ function applyTheme() {
 
 function render() {
   $("#view").innerHTML = views[tab]();
-  $("#nav").innerHTML = TABS.map(([id, icon, label]) => `<button class="${id === tab ? "on" : ""}" data-act="tab" data-id="${id}"><span>${icon}</span>${label}</button>`).join("");
+  $("#nav").innerHTML = TABS.map(([id, shape, label]) => `<button class="${id === tab || (id === "more" && tab === "tareas") ? "on" : ""}" data-act="tab" data-id="${id}">${icon(shape)}${label}</button>`).join("");
   $("#title").textContent = data.title || "Bitácora TI";
   $("#subtitle").textContent = storageOk ? new Date().toLocaleDateString("es", { weekday:"long", day:"numeric", month:"long" })
     : "⚠️ No se puede guardar en este navegador";
@@ -592,9 +614,10 @@ function restore(text) {
   data = c; storageOk = true;
 }
 
-const goto = id => { tab = id; query = ""; filter = ""; window.scrollTo(0, 0); };
+const goto = id => { tab = id; page = ""; query = ""; filter = ""; window.scrollTo(0, 0); };
 const actions = {
   tab: goto,
+  page: id => { page = id; window.scrollTo(0, 0); },
   new: (id, el) => edit(el.dataset.list),
   edit: (id, el) => { const item = find(el.dataset.list, id); if (item) edit(el.dataset.list, item); },
   caseFor: id => edit("casos", null, { equipo: id, lugar: find("equipos", id)?.lugar || "" }),
@@ -649,7 +672,8 @@ dark.addEventListener("change", applyTheme);
 /* Botón "atrás" de Android: cierra el formulario o vuelve a Inicio. */
 window.goBack = () => {
   if (dlg.open) { close(); return true; }
-  if (tab !== "home") { goto("home"); render(); return true; }
+  if (page) { page = ""; render(); return true; }
+  if (tab !== "home") { goto(tab === "tareas" ? "more" : "home"); render(); return true; }
   return false;
 };
 
