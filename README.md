@@ -8,7 +8,7 @@ Bitácora para soporte informático, en el PC y en Android.
 - **APK:** en [Releases](https://github.com/GESkritch/bitacora-ti/releases)
 
 ## Funciones
-Casos de soporte con historial por fecha de solución, inventario de equipos, pendientes y mantenciones repetidas, notas, contactos, informe del mes, exportación a Excel (CSV), respaldo, colores y modo oscuro.
+Casos de soporte con historial por fecha de solución, inventario de equipos, casos programados y mantenciones repetidas, notas, contactos, informe del mes, exportación a Excel (CSV), respaldo, colores y modo oscuro.
 
 ## Encender, suspender y apagar el PC
 Desde la app, incluso fuera de casa. La orden va firmada con un código secreto por un servidor MQTT gratuito (`broker.hivemq.com`) hasta un ESP8266 en la casa, que despierta el PC por la red (Wake-on-LAN). Un programa pequeño en el PC avisa que está encendido y lo suspende. El servidor es público y sin garantía: puede ver que hay órdenes, pero no puede crearlas sin el código.
@@ -41,6 +41,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 Al publicar una versión: subir `VERSION` en `index.html`, actualizar este archivo y crear el release.
 
 ## Versiones
+- **2.0:** los pendientes ahora son casos (se convierten solos): fecha "Para cuándo", mantenciones repetidas y vista de Programados.
 - **1.9:** la app confirma que el ESP recibió cada orden; el programa del PC se reabre solo y el ESP se reinicia si pierde la conexión.
 - **1.8:** botón Apagar; Encender también prende el PC apagado si la BIOS lo permite.
 - **1.7:** el estado del PC y del ESP se consulta solo con **Mi PC** abierto y se actualiza en unos 10 segundos; despertado a distancia, el PC ya no se vuelve a dormir solo.

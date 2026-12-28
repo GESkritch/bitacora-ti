@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
 <title>Bitácora TI</title>
-<meta name="claude:search" content="Bitácora para soporte informático en el celular, en español. Permite registrar casos, inventario de equipos, pendientes y mantenciones, notas y contactos, buscar, exportar a CSV y respaldar.">
+<meta name="claude:search" content="Bitácora para soporte informático en el celular, en español. Permite registrar casos, inventario de equipos, mantenciones programadas, notas y contactos, buscar, exportar a CSV y respaldar.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon-192.png">
 <style>
@@ -89,11 +89,11 @@ nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);borde
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "1.9";
+const VERSION = "2.0";
 const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
-const blank = () => ({ title:"", theme:"auto", accent:ACCENTS[0], lastBackup:"", borrados:{}, casos:[], equipos:[], tareas:[], notas:[], contactos:[], documentos:[] });
+const blank = () => ({ title:"", theme:"auto", accent:ACCENTS[0], lastBackup:"", borrados:{}, casos:[], equipos:[], notas:[], contactos:[], documentos:[] });
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -106,18 +106,16 @@ const niceDate = s => /^\d{4}-\d\d-\d\d$/.test(s) ? new Date(s + "T12:00").toLoc
 
 /* Campos de cada sección: [clave, etiqueta, tipo, opciones] */
 const SCHEMA = {
-  casos: { one:"caso", many:"Casos de soporte", fields:[
-    ["titulo","¿Qué pasó?"],["estado","Estado","select",STATUS],["prioridad","Prioridad","select",PRIORITY],
-    ["lugar","Box, oficina o sector"],["quien","Quién lo pidió (funcionario)"],["equipo","Equipo","equipo"],
-    ["fecha","Fecha del aviso","date"],["resuelto","Fecha de solución (se llena sola)","date"],["detalle","Detalle del problema","textarea"],["solucion","Cómo se resolvió","textarea"]] },
+  casos: { one:"caso", many:"Casos", fields:[
+    ["titulo","¿Qué pasó o qué hay que hacer?"],["estado","Estado","select",STATUS],["prioridad","Prioridad","select",PRIORITY],
+    ["para","Para cuándo (opcional)","date"],["lugar","Box, oficina o sector"],["quien","Quién lo pidió (funcionario)"],["equipo","Equipo","equipo"],
+    ["detalle","Detalle","textarea"],["solucion","Cómo se resolvió","textarea"],
+    ["cada","Se repite (mantenciones)","select",[["0","No se repite"],["7","Cada semana"],["30","Cada 30 días"],["90","Cada 3 meses"],["180","Cada 6 meses"],["365","Cada año"]]],
+    ["fecha","Fecha del aviso","date"],["resuelto","Fecha de solución (se llena sola)","date"]] },
   equipos: { one:"equipo", many:"Inventario de equipos", fields:[
     ["titulo","Nombre del equipo (ej.: PC Box 3)"],["tipo","Tipo","select",["PC","Notebook","Impresora","Red","Cámara","Teléfono","UPS","Otro"]],
     ["estado","Estado","select",["Operativo","Con falla","En reparación","De baja"]],["lugar","Ubicación"],["usuario","Quién lo usa"],
     ["marca","Marca y modelo"],["serie","N° de serie o inventario"],["ip","Dirección IP"],["garantia","Garantía hasta","date"],["detalle","Características y observaciones","textarea"]] },
-  tareas: { one:"pendiente", many:"Pendientes y mantenciones", fields:[
-    ["titulo","¿Qué hay que hacer?"],["fecha","Fecha","date"],["prioridad","Prioridad","select",PRIORITY],
-    ["cada","Se repite","select",[["0","No se repite"],["7","Cada semana"],["30","Cada 30 días"],["90","Cada 3 meses"],["180","Cada 6 meses"],["365","Cada año"]]],
-    ["detalle","Detalle","textarea"]] },
   notas: { one:"nota", many:"Notas y procedimientos", fields:[
     ["titulo","Título"],["detalle","Contenido","textarea"],["categoria","Categoría","select",["Claves","Procedimiento","Red","Sistemas","Reunión","Compra","General"]]] },
   contactos: { one:"contacto", many:"Contactos", fields:[
@@ -127,14 +125,28 @@ const SCHEMA = {
 };
 const LISTS = Object.keys(SCHEMA);
 
+/* Los antiguos "pendientes" son ahora casos, con el mismo id para no duplicarlos entre aparatos. */
+function fromTask({ hecha, fecha = "", ...t }) {
+  const done = hecha === "si", at = Number(t.mod || 0);
+  return { ...t, para: fecha, fecha:"", estado: done ? "Resuelto" : "Abierto",
+    resuelto: done ? (at ? iso(new Date(at)) : fecha) : "", resueltoEn: done && at ? String(at) : "" };
+}
+
 /* Acepta solo datos con la forma esperada (al cargar y al restaurar). */
 function clean(raw) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.casos) || !Array.isArray(raw.equipos)) return null;
   const d = blank();
   for (const k of ["title","theme","accent","lastBackup"]) if (typeof raw[k] === "string") d[k] = raw[k];
-  for (const list of LISTS) d[list] = (Array.isArray(raw[list]) ? raw[list] : [])
+  const rows = list => (Array.isArray(raw[list]) ? raw[list] : [])
     .filter(x => x && typeof x === "object" && /^[a-z0-9]+$/i.test(x.id))
     .map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v ?? "")])));
+  for (const list of LISTS) d[list] = rows(list);
+  /* Un aparato sin actualizar puede seguir mandando pendientes: gana el cambio más nuevo. */
+  for (const c of rows("tareas").map(fromTask)) {
+    const i = d.casos.findIndex(x => x.id === c.id);
+    if (i < 0) d.casos.push(c);
+    else if (Number(c.mod || 0) > Number(d.casos[i].mod || 0)) d.casos[i] = { ...d.casos[i], ...c };
+  }
   d.accent = color(d.accent);
   if (d.accent === "#0f766e") d.accent = ACCENTS[0]; /* antiguo color por defecto */
   d.borrados = Object.fromEntries(Object.entries(raw.borrados && typeof raw.borrados === "object" ? raw.borrados : {})
@@ -147,7 +159,10 @@ let data = blank(), storageOk = true;
 try {
   const saved = localStorage.getItem(KEY);
   if (saved) {
-    const c = clean(JSON.parse(saved));
+    const parsed = JSON.parse(saved);
+    /* Copia de cómo estaba antes de convertir los pendientes, por si acaso. */
+    if (parsed?.tareas?.length && !localStorage.getItem(KEY + "-antes-2.0")) try { localStorage.setItem(KEY + "-antes-2.0", saved); } catch (e) {}
+    const c = clean(parsed);
     if (c) data = c; else throw new Error("formato");
   }
 } catch (e) { storageOk = false; }
@@ -168,9 +183,14 @@ let tab = "home", page = "", query = "", filter = "";
 
 const find = (list, id) => data[list].find(x => x.id === id);
 const rank = p => { const i = PRIORITY.indexOf(p); return i < 0 ? 1 : i; };
+/* Primero lo atrasado, después por prioridad y fecha. */
+const late = c => c.estado !== "Resuelto" && !!c.para && c.para < today();
 const openCases = () => data.casos.filter(c => c.estado !== "Resuelto")
-  .sort((a, b) => rank(a.prioridad) - rank(b.prioridad) || String(a.fecha).localeCompare(String(b.fecha)));
-const pendingTasks = () => data.tareas.filter(t => t.hecha !== "si").sort((a, b) => (a.fecha || "9999").localeCompare(b.fecha || "9999"));
+  .sort((a, b) => late(b) - late(a) || rank(a.prioridad) - rank(b.prioridad) || String(a.para || a.fecha).localeCompare(String(b.para || b.fecha)));
+/* Con fecha a más de 7 días quedan en "Programados", para no estorbar. */
+const isLater = c => !!c.para && c.para > addDays(today(), 7);
+const nowCases = () => openCases().filter(c => !isLater(c));
+const laterCases = () => openCases().filter(isLater).sort((a, b) => a.para.localeCompare(b.para));
 const badEquipment = () => data.equipos.filter(e => e.estado === "Con falla" || e.estado === "En reparación");
 
 /* Del último solucionado al más antiguo. */
@@ -186,7 +206,6 @@ function closeDate(c) {
 
 function sorted(list) {
   if (list === "casos") return [...openCases(), ...solvedCases()];
-  if (list === "tareas") return [...pendingTasks(), ...data.tareas.filter(t => t.hecha === "si").reverse()];
   return [...data[list]].sort((a, b) => String(a.titulo).localeCompare(String(b.titulo), "es", { numeric:true }));
 }
 
@@ -196,21 +215,14 @@ const card = (list, x, tone, sub, extra = "") => `<button class="card" style="--
 const CARDS = {
   casos: x => {
     const done = x.estado === "Resuelto";
-    return `<div class="card" style="--c:${done ? "var(--ok)" : x.prioridad === "Alta" ? "var(--bad)" : "var(--warn)"}">
+    return `<div class="card" style="--c:${done ? "var(--ok)" : x.prioridad === "Alta" || late(x) ? "var(--bad)" : "var(--warn)"}">
       <div class="grow" data-act="edit" data-list="casos" data-id="${x.id}" role="button" tabindex="0"><b>${esc(x.titulo)}</b>
-        <div class="sub">${join(done ? "Solucionado " + niceDate(solvedDate(x)) : x.estado, !done && "Prioridad " + String(x.prioridad).toLowerCase(), !done && niceDate(x.fecha), x.lugar, x.quien, find("equipos", x.equipo)?.titulo)}</div>
+        <div class="sub">${join(done ? "Solucionado " + niceDate(solvedDate(x)) : x.estado, !done && "Prioridad " + String(x.prioridad).toLowerCase(), !done && (x.para ? "Para " + niceDate(x.para) : x.fecha && niceDate(x.fecha)), late(x) && "atrasado", Number(x.cada) > 0 && "se repite", x.lugar, x.quien, find("equipos", x.equipo)?.titulo)}</div>
         ${done && x.solucion ? `<div class="note">${esc(x.solucion)}</div>` : ""}</div>
       <button class="btn ${done ? "alt" : ""}" data-act="${done ? "reopen" : "solve"}" data-id="${x.id}">${done ? "Reabrir" : "✓ Listo"}</button></div>`;
   },
   equipos: x => card("equipos", x, x.estado === "Operativo" ? "var(--ok)" : x.estado === "De baja" ? "var(--line)" : "var(--bad)",
     join(x.tipo, x.estado, x.lugar, x.usuario, x.ip && "IP " + x.ip)),
-  tareas: x => {
-    const done = x.hecha === "si", late = !done && x.fecha && x.fecha < today();
-    return `<div class="card" style="--c:${done ? "var(--ok)" : late ? "var(--bad)" : "var(--acc)"}">
-      <button class="btn alt" data-act="done" data-id="${x.id}" aria-label="${done ? "Marcar pendiente" : "Marcar hecha"}">${done ? "✓" : "○"}</button>
-      <div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${join(niceDate(x.fecha), late && "atrasada", Number(x.cada) > 0 && "se repite")}</div></div>
-      <button class="btn alt" data-act="edit" data-list="tareas" data-id="${x.id}">Editar</button></div>`;
-  },
   notas: x => card("notas", x, "var(--acc)", esc(x.categoria), x.categoria === "Claves" ? `<div class="note">🔒 Toca para ver</div>` : `<div class="note">${esc(String(x.detalle ?? "").slice(0, 160))}${String(x.detalle ?? "").length > 160 ? "…" : ""}</div>`),
   contactos: x => card("contactos", x, "var(--line)", join(x.cargo, x.fono, x.correo)),
   documentos: x => `<div class="card" style="--c:var(--acc)"><div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${esc(x.detalle)}</div></div>
@@ -233,24 +245,24 @@ function results() {
   return list.map(CARDS[tab]).join("") || empty(q || filter ? "Sin resultados." : "Todavía no hay nada.");
 }
 
-/* Casos: por hacer, o anteriores agrupados por mes de solución. */
+/* Casos: por hacer, programados, o anteriores agrupados por mes de solución. */
 function caseResults() {
   const q = query.toLowerCase(), old = filter === "old";
-  const list = (old ? solvedCases() : openCases()).filter(x => haystack(x).toLowerCase().includes(q));
+  const list = (old ? solvedCases() : filter === "next" ? laterCases() : nowCases()).filter(x => haystack(x).toLowerCase().includes(q));
   let month = "";
   return list.map(c => {
     const m = solvedDate(c).slice(0, 7);
     let title = "";
     if (old && m !== month) { month = m; title = `<h2>${m ? esc(new Date(m + "-15T12:00").toLocaleDateString("es", { month:"long", year:"numeric" })) : "Sin fecha"}</h2>`; }
     return title + CARDS.casos(c);
-  }).join("") || empty(q ? "Sin resultados." : old ? "Todavía no hay casos solucionados." : "No hay casos por hacer.");
+  }).join("") || empty(q ? "Sin resultados." : old ? "Todavía no hay casos solucionados." : filter === "next" ? "No hay nada programado." : "No hay casos por hacer.");
 }
 
 function listView() {
   const f = FILTERS[tab];
-  return (tab === "tareas" ? `<button class="link" data-act="tab" data-id="more">‹ Más</button>` : "") + head(SCHEMA[tab].many, tab)
+  return head(SCHEMA[tab].many, tab)
     + `<input type="search" id="search" placeholder="Buscar" value="${esc(query)}" aria-label="Buscar">`
-    + (tab === "casos" ? `<div class="chips">${[["", "Por hacer (" + openCases().length + ")"], ["old", "Casos anteriores (" + solvedCases().length + ")"]]
+    + (tab === "casos" ? `<div class="chips">${[["", "Por hacer (" + nowCases().length + ")"], ["next", "Programados (" + laterCases().length + ")"], ["old", "Anteriores (" + solvedCases().length + ")"]]
         .map(([v, t]) => `<button class="${v === filter ? "on" : ""}" data-act="filter" data-id="${v}">${t}</button>`).join("")}</div>`
       : f ? `<div class="chips">${["", ...f[1]].map(v => `<button class="${v === filter ? "on" : ""}" data-act="filter" data-id="${esc(v)}">${esc(v || "Todos")}</button>`).join("")}</div>` : "<br><br>")
     + `<div id="results">${results()}</div>`;
@@ -266,20 +278,18 @@ function monthReport() {
 
 const views = {
   home() {
-    const cases = openCases(), tasks = pendingTasks(), bad = badEquipment();
-    const due = tasks.filter(t => t.fecha && t.fecha <= addDays(today(), 7));
+    const cases = nowCases(), later = laterCases(), bad = badEquipment();
     const soon = data.equipos.filter(e => e.garantia && e.garantia >= today() && e.garantia <= addDays(today(), 60));
     const old = !data.lastBackup || data.lastBackup < addDays(today(), -14);
     const total = LISTS.reduce((t, l) => t + data[l].length, 0);
-    return (data.pc ? `<div class="menu" style="margin-bottom:10px"><button data-act="goPc">Mi PC: encender, suspender o apagar<span>›</span></button></div>` : "") + `<div class="tiles">${[["casos",cases.length,"Casos abiertos"],["tareas",tasks.length,"Pendientes"],["equipos",bad.length,"Equipos con problema"]]
-        .map(([id, n, t]) => `<button data-act="tab" data-id="${id}"><b>${n}</b>${t}</button>`).join("")}</div>
+    return (data.pc ? `<div class="menu" style="margin-bottom:10px"><button data-act="goPc">Mi PC: encender, suspender o apagar<span>›</span></button></div>` : "") + `<div class="tiles">${[["casos",cases.length,"Por hacer","tab"],["casos",later.length,"Programados","later"],["equipos",bad.length,"Equipos con problema","tab"]]
+        .map(([id, n, t, act]) => `<button data-act="${act}" data-id="${id}"><b>${n}</b>${t}</button>`).join("")}</div>
       <div class="row" style="justify-content:stretch"><button class="btn" style="flex:1" data-act="new" data-list="casos">+ Caso</button><button class="btn alt" style="flex:1" data-act="new" data-list="notas">+ Nota</button></div>`
       + (total && old ? `<div class="card" style="--c:var(--warn);margin-top:12px"><div class="grow sub">Hace tiempo que no guardas un respaldo.</div><button class="btn alt" data-act="export">Respaldar</button></div>` : "")
-      + head("Casos abiertos") + (cases.slice(0, 5).map(CARDS.casos).join("") || empty("No hay casos abiertos."))
-      + head("Para estos 7 días") + (due.map(CARDS.tareas).join("") || empty("Nada pendiente."))
+      + head("Por hacer") + (cases.slice(0, 8).map(CARDS.casos).join("") || empty("No hay casos por hacer."))
       + (soon.length ? head("Garantías por vencer") + soon.map(CARDS.equipos).join("") : "");
   },
-  casos: listView, equipos: listView, tareas: listView, notas: listView,
+  casos: listView, equipos: listView, notas: listView,
   more() {
     const back = `<button class="link" data-act="page" data-id="">‹ Más</button>`;
     if (page === "contactos") return back + head("Contactos", "contactos") + (sorted("contactos").map(CARDS.contactos).join("") || empty("Sin contactos."));
@@ -308,7 +318,7 @@ const views = {
         <label>Nombre que aparece arriba<input data-set="title" value="${esc(data.title)}" placeholder="Bitácora TI"></label>
         <p class="sub">No anotes datos de pacientes. En este aparato la información no está cifrada: usa bloqueo de pantalla.</p>`;
     const row = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
-    return `<h2>Anotaciones</h2><div class="menu">${row("tab","tareas","Pendientes y mantenciones", pendingTasks().length)}${row("page","contactos","Contactos", data.contactos.length)}${row("page","documentos","Documentos", data.documentos.length)}</div>
+    return `<h2>Anotaciones</h2><div class="menu">${row("page","contactos","Contactos", data.contactos.length)}${row("page","documentos","Documentos", data.documentos.length)}</div>
       <h2>Herramientas</h2><div class="menu">${row("page","pc","Mi PC (encender y apagar)")}${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>
       <p class="empty">Bitácora TI · versión ${VERSION}</p>`;
   }
@@ -333,7 +343,7 @@ function applyTheme() {
 function render() {
   $("#view").innerHTML = views[tab]();
   pcStart();
-  $("#nav").innerHTML = TABS.map(([id, shape, label]) => `<button class="${id === tab || (id === "more" && tab === "tareas") ? "on" : ""}" data-act="tab" data-id="${id}">${icon(shape)}${label}</button>`).join("");
+  $("#nav").innerHTML = TABS.map(([id, shape, label]) => `<button class="${id === tab ? "on" : ""}" data-act="tab" data-id="${id}">${icon(shape)}${label}</button>`).join("");
   $("#title").textContent = data.title || "Bitácora TI";
   $("#subtitle").textContent = storageOk ? new Date().toLocaleDateString("es", { weekday:"long", day:"numeric", month:"long" })
     : "⚠️ No se puede guardar en este navegador";
@@ -661,8 +671,10 @@ function edit(list, item, preset = {}) {
       values.titulo = values.titulo.trim();
       if (!values.titulo) return "Falta completar el primer campo.";
       if (list === "casos") { values.resueltoEn = item?.resueltoEn || ""; closeDate(values); }
-      if (isNew) data[list].push({ ...preset, ...values, id: uid(), mod: stamp() });
-      else Object.assign(item, values, { mod: stamp(item) });
+      const was = item?.estado;
+      const saved = isNew ? { ...preset, ...values, id: uid(), mod: stamp() } : Object.assign(item, values, { mod: stamp(item) });
+      if (isNew) data[list].push(saved);
+      if (list === "casos" && (was === "Resuelto") !== (saved.estado === "Resuelto")) followUp(saved);
     },
     /* Un equipo con casos no se borra, para no perder su historial. */
     isNew || (list === "equipos" && data.casos.some(c => c.equipo === item.id)) ? null : () => { forget(item.id); data[list] = data[list].filter(x => x !== item); });
@@ -675,30 +687,27 @@ function solve(id) {
     if (!now) return "Este caso ya no existe.";
     Object.assign(now, { solucion: v.solucion.trim(), estado:"Resuelto", resuelto:"", resueltoEn:"", mod: stamp(now) });
     closeDate(now);
+    followUp(now);
   });
 }
 function reopen(id) {
   const c = find("casos", id);
   Object.assign(c, { estado:"Abierto", mod: stamp(c) });
   closeDate(c);
+  followUp(c);
   save();
 }
 
-/* Al completar una mantención repetida se crea la siguiente; al deshacer se quita. */
-function toggleTask(id) {
-  const t = find("tareas", id);
-  if (t.hecha === "si") {
-    t.hecha = "";
-    for (const x of data.tareas) if (x.origen === t.id && x.hecha !== "si") forget(x.id);
-    data.tareas = data.tareas.filter(x => !(x.origen === t.id && x.hecha !== "si"));
-  } else {
-    t.hecha = "si";
-    const every = Number(t.cada);
-    const next = t.id + "r";
-    if (every > 0 && !find("tareas", next)) data.tareas.push({ ...t, id: next, hecha:"", origen: t.id, fecha: addDays(today(), every), mod: stamp() });
+/* Al solucionar un caso repetido se crea el siguiente; al reabrirlo se quita. */
+function followUp(c) {
+  if (c.estado !== "Resuelto") {
+    const next = x => x.origen === c.id && x.estado !== "Resuelto";
+    for (const x of data.casos.filter(next)) forget(x.id);
+    data.casos = data.casos.filter(x => !next(x));
+    return;
   }
-  t.mod = stamp(t);
-  save();
+  const every = Number(c.cada), id = c.id + "r";
+  if (every > 0 && !find("casos", id)) data.casos.push({ ...c, id, origen: c.id, estado:"Abierto", fecha:"", para: addDays(today(), every), resuelto:"", resueltoEn:"", solucion:"", mod: stamp() });
 }
 
 /* CSV con ; (Excel en español). Se protege contra fórmulas. */
@@ -706,7 +715,7 @@ function csv(list) {
   const fields = SCHEMA[list].fields;
   const cell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   return "﻿" + [fields.map(f => cell(f[1])).join(";"), ...sorted(list).map(x =>
-    fields.map(([k, , type]) => cell(type === "equipo" ? find("equipos", x[k])?.titulo : x[k])).join(";"))].join("\r\n");
+    fields.map(([k, , type, options]) => cell(type === "equipo" ? find("equipos", x[k])?.titulo : k === "cada" ? options.find(o => o[0] === x[k])?.[1] : x[k])).join(";"))].join("\r\n");
 }
 
 /* Devuelve false si el archivo no se pudo entregar. */
@@ -775,8 +784,8 @@ const actions = {
   new: (id, el) => edit(el.dataset.list),
   edit: (id, el) => { const item = find(el.dataset.list, id); if (item) edit(el.dataset.list, item); },
   caseFor: id => edit("casos", null, { equipo: id, lugar: find("equipos", id)?.lugar || "" }),
-  done: toggleTask,
   solve, reopen,
+  later: () => { goto("casos"); filter = "next"; },
   filter: id => { filter = id; },
   accent: id => { data.accent = id; save(); },
   report: () => copyText(monthReport(), "Informe del mes"),
@@ -862,7 +871,7 @@ dark.addEventListener("change", applyTheme);
 window.goBack = () => {
   if (dlg.open) { close(); return true; }
   if (page) { page = ""; render(); return true; }
-  if (tab !== "home") { goto(tab === "tareas" ? "more" : "home"); render(); return true; }
+  if (tab !== "home") { goto("home"); render(); return true; }
   return false;
 };
 
