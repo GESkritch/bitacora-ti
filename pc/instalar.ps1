@@ -13,4 +13,7 @@ Start-Process conhost.exe -ArgumentList "--headless powershell.exe -NoProfile -E
 # Sin "modo ausente": Suspender debe dormir el PC, no solo apagar la pantalla.
 foreach ($v in '/setacvalueindex','/setdcvalueindex') { powercfg $v SCHEME_CURRENT 238c9fa8-0aad-41ed-83f4-97be242c8f20 25dfa149-5dd1-4736-b5ab-e8a37b5b8187 0 }
 powercfg /setactive SCHEME_CURRENT
+# T3 Code debe abrirse al encender el PC para poder usarlo desde fuera.
+$t3 = "$env:LOCALAPPDATA\Programs\t3code\T3 Code (Beta).exe"
+if (Test-Path $t3) { Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' T3Code "`"$t3`"" }
 "Instalado en $destino"

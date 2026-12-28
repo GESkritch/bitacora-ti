@@ -89,7 +89,7 @@ nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);borde
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "1.7";
+const VERSION = "1.8";
 const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
@@ -271,7 +271,7 @@ const views = {
     const soon = data.equipos.filter(e => e.garantia && e.garantia >= today() && e.garantia <= addDays(today(), 60));
     const old = !data.lastBackup || data.lastBackup < addDays(today(), -14);
     const total = LISTS.reduce((t, l) => t + data[l].length, 0);
-    return (data.pc ? `<div class="menu" style="margin-bottom:10px"><button data-act="goPc">Mi PC: encender o suspender<span>›</span></button></div>` : "") + `<div class="tiles">${[["casos",cases.length,"Casos abiertos"],["tareas",tasks.length,"Pendientes"],["equipos",bad.length,"Equipos con problema"]]
+    return (data.pc ? `<div class="menu" style="margin-bottom:10px"><button data-act="goPc">Mi PC: encender, suspender o apagar<span>›</span></button></div>` : "") + `<div class="tiles">${[["casos",cases.length,"Casos abiertos"],["tareas",tasks.length,"Pendientes"],["equipos",bad.length,"Equipos con problema"]]
         .map(([id, n, t]) => `<button data-act="tab" data-id="${id}"><b>${n}</b>${t}</button>`).join("")}</div>
       <div class="row" style="justify-content:stretch"><button class="btn" style="flex:1" data-act="new" data-list="casos">+ Caso</button><button class="btn alt" style="flex:1" data-act="new" data-list="notas">+ Nota</button></div>`
       + (total && old ? `<div class="card" style="--c:var(--warn);margin-top:12px"><div class="grow sub">Hace tiempo que no guardas un respaldo.</div><button class="btn alt" data-act="export">Respaldar</button></div>` : "")
@@ -299,7 +299,7 @@ const views = {
         <button data-act="cloudList">Restaurar desde GitHub</button><button data-act="copy">Copiar como texto</button>
         <button data-act="import">Restaurar o agregar archivo</button><button data-act="paste">Pegar respaldo</button><button data-act="wipe" style="color:var(--bad)">Borrar todo</button></div>`;
     if (page === "pc") return back + head("Mi PC")
-      + (data.pc ? pcCard() + `<p class="sub">Encender despierta el PC suspendido. Tarda unos segundos en aparecer como encendido.</p><button class="btn alt" data-act="pcSetup">Cambiar código</button>`
+      + (data.pc ? pcCard() + `<p class="sub">Encender despierta el PC suspendido o lo prende si está apagado. Tarda un poco en aparecer como encendido.</p><button class="btn alt" data-act="pcSetup">Cambiar código</button>`
         : `<p class="sub">Pega el código de conexión que se creó en tu PC.</p><button class="btn" data-act="pcSetup">Poner código</button>`);
     if (page === "apariencia") return back + head("Apariencia")
       + `<div class="swatches">${ACCENTS.map(c => `<button style="background:${c}" class="${c === data.accent ? "on" : ""}" data-act="accent" data-id="${c}" aria-label="Color ${c}"></button>`).join("")}</div>
@@ -309,7 +309,7 @@ const views = {
         <p class="sub">No anotes datos de pacientes. En este aparato la información no está cifrada: usa bloqueo de pantalla.</p>`;
     const row = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
     return `<h2>Anotaciones</h2><div class="menu">${row("tab","tareas","Pendientes y mantenciones", pendingTasks().length)}${row("page","contactos","Contactos", data.contactos.length)}${row("page","documentos","Documentos", data.documentos.length)}</div>
-      <h2>Herramientas</h2><div class="menu">${row("page","pc","Mi PC (encender y suspender)")}${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>
+      <h2>Herramientas</h2><div class="menu">${row("page","pc","Mi PC (encender y apagar)")}${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>
       <p class="empty">Bitácora TI · versión ${VERSION}</p>`;
   }
 };
@@ -573,7 +573,7 @@ function setPcKey(text) {
 }
 function pcCard() {
   return `<div class="card" style="--c:var(--acc);display:block"><b id="pcState">${esc(pcText())}</b>
-    <div class="row" style="justify-content:stretch;margin-bottom:0"><button class="btn" style="flex:1" data-act="pcOn">Encender PC</button><button class="btn alt" style="flex:1" data-act="pcSleep">Suspender</button></div></div>`;
+    <div class="row" style="justify-content:stretch;margin-bottom:0"><button class="btn" style="flex:1" data-act="pcOn">Encender PC</button><button class="btn alt" style="flex:1" data-act="pcSleep">Suspender</button><button class="btn alt" style="flex:1" data-act="pcOff">Apagar</button></div></div>`;
 }
 
 /* ---------- Formularios ---------- */
@@ -820,6 +820,7 @@ const actions = {
   goPc: () => { goto("more"); page = "pc"; },
   pcOn: () => { pcOrder("on", "Encendiendo…"); },
   pcSleep: () => ask("Suspender el PC", "<p>Se suspende el computador de tu casa.</p>", "Suspender", () => { pcOrder("sleep", "Suspendiendo…"); }),
+  pcOff: () => ask("Apagar el PC", "<p>Se cierran los programas y se pierde lo que no hayas guardado.</p>", "Apagar", () => { pcOrder("off", "Apagando…"); }),
   pcSetup: () => ask("Código de conexión", field(["k","Código (32 letras y números)","password"], ""), "Guardar",
     v => setPcKey(v.k) ? undefined : "Ese código no es válido.")
 };

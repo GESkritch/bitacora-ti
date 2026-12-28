@@ -22,7 +22,7 @@ const uint32_t MAGIC = 0x50433101;
 BearSSL::WiFiClientSecure net;
 PubSubClient mqtt(net);
 WiFiUDP udp;
-String topicCmd, topicState, line;
+String topicCmd, topicState, line, order;
 uint64_t lastCmd = 0;
 uint32_t seen = 0, sleepUntil = 0, lastState = 0, lastTry = 0, watching = 0;
 bool pcOn = false;
@@ -81,12 +81,12 @@ void onMessage(char*, byte* payload, unsigned int length) {
   if (!now || t <= lastCmd || t + 120000ULL < now || t > now + 120000ULL) return;
   lastCmd = t;
   Serial.println("orden " + type);
-  if (type == "on" || type == "sleep") {   // se guarda: tras reiniciar no se repite una orden vieja
+  if (type == "on" || type == "sleep" || type == "off") {   // se guarda: tras reiniciar no se repite una orden vieja
     EEPROM.put(sizeof cfg, lastCmd); EEPROM.commit();
   }
   if (type == "status") watching = millis();
   if (type == "on") { sleepUntil = 0; wake(); }
-  else if (type == "sleep") sleepUntil = millis() + 15000;
+  else if (type == "sleep" || type == "off") { order = type; sleepUntil = millis() + 15000; }
   publishState();
 }
 
@@ -102,11 +102,11 @@ void agent() {
   if (!verify(String(buf), type, stamp) || type != "pc") return;
   seen = millis();
   bool sleeping = sleepUntil && (int32_t)(sleepUntil - millis()) > 0;
-  String r = String(sleeping ? "sleep|" : "ok|") + stamp;
+  String r = (sleeping ? order : String("ok")) + "|" + stamp;
   r += "|" + sign(r);
   udp.beginPacket(udp.remoteIP(), udp.remotePort()); udp.print(r); udp.endPacket();
   // La orden se repite hasta que vence, por si se pierde un paquete.
-  if (sleeping) Serial.println("suspender enviado al PC");
+  if (sleeping) Serial.println(order + " enviado al PC");
 }
 
 void startWifi() {

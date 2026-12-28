@@ -1,4 +1,4 @@
-﻿# Programa del PC: avisa al ESP que está encendido y suspende cuando él lo pide.
+﻿# Programa del PC: avisa al ESP que está encendido y suspende o apaga cuando él lo pide.
 # El código de conexión se lee de clave.txt (junto a este archivo).
 param([switch]$Simular)
 $ErrorActionPreference = 'Stop'
@@ -23,6 +23,10 @@ function Anotar($t) {
 function Despierto { [void][Bt.Power]::SetThreadExecutionState([uint32]2147483649) }
 function Soltar { [void][Bt.Power]::SetThreadExecutionState([uint32]2147483648) }
 Despierto
+
+# Si Windows inicia la sesión solo (Autologon), se bloquea enseguida: los programas siguen funcionando.
+$inicio = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon').AutoAdminLogon
+if (-not $Simular -and $inicio -eq '1' -and [Environment]::TickCount -lt 300000) { rundll32.exe user32.dll,LockWorkStation }
 
 $udp = New-Object Net.Sockets.UdpClient(0)
 $udp.EnableBroadcast = $true
@@ -61,13 +65,19 @@ while ($true) {
     if ($r.Count -eq 3 -and $r[2] -ceq (Firmar "$($r[0])|$($r[1])") -and $enviados.Contains($r[1])) {
       if (-not $conectado) { $conectado = $true; Anotar "ESP en $($origen.Address)" }
       # El ESP repite la orden unos segundos: solo se atiende una vez.
-      if ($r[0] -eq 'sleep' -and ((Get-Date) - $suspendido).TotalSeconds -gt 30) {
+      if (($r[0] -eq 'sleep' -or $r[0] -eq 'off') -and ((Get-Date) - $suspendido).TotalSeconds -gt 30) {
         $suspendido = Get-Date
         $enviados.Clear()
         Soltar
+        if ($r[0] -eq 'off') {
+          Anotar 'orden de apagar'
+          # /sg: al encender, Windows vuelve a entrar en la sesión (bloqueada) y abre los programas.
+          if (-not $Simular) { shutdown.exe /sg /t 5 }
+        } else {
         Anotar 'orden de suspender'
         if (-not $Simular) { [void][Windows.Forms.Application]::SetSuspendState([Windows.Forms.PowerState]::Suspend, $false, $false); $suspendido = Get-Date }
         Despierto
+        }
       }
     }
     Start-Sleep -Seconds 3

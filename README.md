@@ -10,7 +10,7 @@ Bitácora para soporte informático, en el PC y en Android.
 ## Funciones
 Casos de soporte con historial por fecha de solución, inventario de equipos, pendientes y mantenciones repetidas, notas, contactos, informe del mes, exportación a Excel (CSV), respaldo, colores y modo oscuro.
 
-## Encender y suspender el PC
+## Encender, suspender y apagar el PC
 Desde la app, incluso fuera de casa. La orden va firmada con un código secreto por un servidor MQTT gratuito (`broker.hivemq.com`) hasta un ESP8266 en la casa, que despierta el PC por la red (Wake-on-LAN). Un programa pequeño en el PC avisa que está encendido y lo suspende. El servidor es público y sin garantía: puede ver que hay órdenes, pero no puede crearlas sin el código.
 
 Instalación (una vez):
@@ -19,6 +19,10 @@ Instalación (una vez):
 3. En la app: **Más → Mi PC → Poner código**. Se sincroniza con tus otros aparatos.
 
 Con el programa instalado el PC no se duerme solo (la pantalla sí se apaga): queda encendido hasta tocar **Suspender** o suspenderlo desde Windows.
+
+**Apagar** cierra los programas. Para que **Encender** funcione con el PC apagado, activa en la BIOS el encendido por red (en ASUS: *Advanced → APM → Power On By PCI-E*; *ErP* desactivado). Tras apagar desde la app, Windows vuelve a entrar en la sesión bloqueada y abre T3.
+
+Para que T3 quede disponible al encender sin tocar el PC, activa el inicio de sesión automático con [Autologon](https://learn.microsoft.com/sysinternals/downloads/autologon) de Microsoft (`winget install Microsoft.Sysinternals.Autologon`); el programa bloquea la pantalla al arrancar.
 
 Requisitos: PC por cable de red, con *Reactivar en Magic Packet* activado, y el ESP siempre con corriente (mejor un cargador de celular).
 
@@ -37,6 +41,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 Al publicar una versión: subir `VERSION` en `index.html`, actualizar este archivo y crear el release.
 
 ## Versiones
+- **1.8:** botón Apagar; Encender también prende el PC apagado si la BIOS lo permite.
 - **1.7:** el estado del PC y del ESP se consulta solo con **Mi PC** abierto y se actualiza en unos 10 segundos; despertado a distancia, el PC ya no se vuelve a dormir solo.
 - **1.6:** encender y suspender el PC de la casa desde la app (ESP8266).
 - **1.5:** respaldos cifrados en GitHub (`respaldos/` del repositorio privado), semanal y a mano; enlaces a documentos de Drive u OneDrive.
