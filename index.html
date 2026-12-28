@@ -89,7 +89,7 @@ nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);borde
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "1.5";
+const VERSION = "1.6";
 const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
@@ -139,6 +139,7 @@ function clean(raw) {
   if (d.accent === "#0f766e") d.accent = ACCENTS[0]; /* antiguo color por defecto */
   d.borrados = Object.fromEntries(Object.entries(raw.borrados && typeof raw.borrados === "object" ? raw.borrados : {})
     .filter(([k, v]) => /^[a-z0-9]+$/i.test(k) && Number.isFinite(v)));
+  if (/^[0-9a-f]{32}$/.test(raw.pc?.k) && Number.isFinite(raw.pc.mod)) d.pc = { k: raw.pc.k, mod: raw.pc.mod };
   return d;
 }
 
@@ -270,7 +271,7 @@ const views = {
     const soon = data.equipos.filter(e => e.garantia && e.garantia >= today() && e.garantia <= addDays(today(), 60));
     const old = !data.lastBackup || data.lastBackup < addDays(today(), -14);
     const total = LISTS.reduce((t, l) => t + data[l].length, 0);
-    return `<div class="tiles">${[["casos",cases.length,"Casos abiertos"],["tareas",tasks.length,"Pendientes"],["equipos",bad.length,"Equipos con problema"]]
+    return (data.pc ? pcCard() : "") + `<div class="tiles">${[["casos",cases.length,"Casos abiertos"],["tareas",tasks.length,"Pendientes"],["equipos",bad.length,"Equipos con problema"]]
         .map(([id, n, t]) => `<button data-act="tab" data-id="${id}"><b>${n}</b>${t}</button>`).join("")}</div>
       <div class="row" style="justify-content:stretch"><button class="btn" style="flex:1" data-act="new" data-list="casos">+ Caso</button><button class="btn alt" style="flex:1" data-act="new" data-list="notas">+ Nota</button></div>`
       + (total && old ? `<div class="card" style="--c:var(--warn);margin-top:12px"><div class="grow sub">Hace tiempo que no guardas un respaldo.</div><button class="btn alt" data-act="export">Respaldar</button></div>` : "")
@@ -297,6 +298,9 @@ const views = {
         <div class="menu"><button data-act="export">Guardar respaldo<span>${sync ? "En GitHub" : "En este aparato"}</span></button>
         <button data-act="cloudList">Restaurar desde GitHub</button><button data-act="copy">Copiar como texto</button>
         <button data-act="import">Restaurar o agregar archivo</button><button data-act="paste">Pegar respaldo</button><button data-act="wipe" style="color:var(--bad)">Borrar todo</button></div>`;
+    if (page === "pc") return back + head("Mi PC")
+      + (data.pc ? pcCard() + `<p class="sub">Encender despierta el PC suspendido. Tarda unos segundos en aparecer como encendido.</p><button class="btn alt" data-act="pcSetup">Cambiar código</button>`
+        : `<p class="sub">Pega el código de conexión que se creó en tu PC.</p><button class="btn" data-act="pcSetup">Poner código</button>`);
     if (page === "apariencia") return back + head("Apariencia")
       + `<div class="swatches">${ACCENTS.map(c => `<button style="background:${c}" class="${c === data.accent ? "on" : ""}" data-act="accent" data-id="${c}" aria-label="Color ${c}"></button>`).join("")}</div>
         <label>Otro color<input type="color" data-set="accent" value="${color(data.accent)}"></label>
@@ -305,7 +309,7 @@ const views = {
         <p class="sub">No anotes datos de pacientes. En este aparato la información no está cifrada: usa bloqueo de pantalla.</p>`;
     const row = (act, id, text, info = "") => `<button data-act="${act}" data-id="${id}">${text}<span>${info} ›</span></button>`;
     return `<h2>Anotaciones</h2><div class="menu">${row("tab","tareas","Pendientes y mantenciones", pendingTasks().length)}${row("page","contactos","Contactos", data.contactos.length)}${row("page","documentos","Documentos", data.documentos.length)}</div>
-      <h2>Herramientas</h2><div class="menu">${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>
+      <h2>Herramientas</h2><div class="menu">${row("page","pc","Mi PC (encender y suspender)")}${row("page","informes","Informes y Excel")}${row("page","sync","PC y celular", sync ? "Conectado" : "Sin conectar")}${row("page","respaldo","Respaldo")}${row("page","apariencia","Apariencia")}</div>
       <p class="empty">Bitácora TI · versión ${VERSION}</p>`;
   }
 };
@@ -328,6 +332,7 @@ function applyTheme() {
 
 function render() {
   $("#view").innerHTML = views[tab]();
+  pcStart();
   $("#nav").innerHTML = TABS.map(([id, shape, label]) => `<button class="${id === tab || (id === "more" && tab === "tareas") ? "on" : ""}" data-act="tab" data-id="${id}">${icon(shape)}${label}</button>`).join("");
   $("#title").textContent = data.title || "Bitácora TI";
   $("#subtitle").textContent = storageOk ? new Date().toLocaleDateString("es", { weekday:"long", day:"numeric", month:"long" })
@@ -365,6 +370,8 @@ function merge(a, b) {
   const borrados = { ...a.borrados };
   for (const [id, t] of Object.entries(b.borrados)) borrados[id] = Math.max(t, borrados[id] || 0);
   const out = { borrados };
+  const pc = (b.pc?.mod || 0) > (a.pc?.mod || 0) ? b.pc : a.pc;
+  if (pc) out.pc = pc;
   for (const list of LISTS) {
     const byId = new Map(a[list].map(x => [x.id, x]));
     for (const x of b[list]) {
@@ -376,7 +383,7 @@ function merge(a, b) {
   return out;
 }
 /* Forma estable para saber si dos copias son iguales. */
-const print = d => JSON.stringify([Object.entries(d.borrados).sort(),
+const print = d => JSON.stringify([d.pc?.k || "", Object.entries(d.borrados).sort(),
   LISTS.map(l => [...d[l]].sort((a, b) => a.id.localeCompare(b.id)).map(x => Object.entries(x).sort()))]);
 
 async function github(path, options = {}) {
@@ -475,6 +482,96 @@ function connect(v) {
 function disconnect() {
   sync = null; syncState = ""; clearTimeout(timer);
   try { localStorage.removeItem(SYNC_KEY); } catch (e) {}
+}
+
+/* ---------- Encender y suspender el PC de la casa ---------- */
+/* La orden viaja firmada por un intermediario gratuito (MQTT) hasta el ESP, que despierta el PC. */
+const BROKER = "wss://broker.hivemq.com:8884/mqtt";
+let ws = null, wsKey = "", ping = 0, pcState = "", pcAt = 0, pcNote = "", topic = "";
+const enc = { encode: t => new TextEncoder().encode(t) };
+const hexOf = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+async function sign(text) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(data.pc.k), { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
+  return hexOf(await crypto.subtle.sign("HMAC", key, enc.encode(text)));
+}
+/* Lo mínimo de MQTT: conectar, suscribirse y publicar. */
+const mstr = t => { const b = enc.encode(t); return [b.length >> 8, b.length & 255, ...b]; };
+function packet(type, body) {
+  const size = []; let n = body.length;
+  do { size.push(n % 128 | (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n);
+  return new Uint8Array([type, ...size, ...body]);
+}
+function unpack(bytes) {
+  const found = [];
+  while (bytes.length > 1) {
+    let size = 0, i = 1, mult = 1, byte;
+    do { byte = bytes[i++]; size += (byte & 127) * mult; mult *= 128; } while (byte & 128 && i < bytes.length);
+    if (byte & 128 || bytes.length < i + size) break;
+    found.push({ type: bytes[0] >> 4, body: bytes.slice(i, i + size) });
+    bytes = bytes.slice(i + size);
+  }
+  return { found, rest: bytes };
+}
+async function onState(body) {
+  const text = new TextDecoder().decode(body.slice(2 + (body[0] << 8 | body[1])));
+  const [kind, at, state, mac] = text.split("|");
+  if (kind !== "st" || Math.abs(Date.now() - Number(at)) > 120000 || mac !== await sign([kind, at, state].join("|"))) return;
+  if (Number(at) < pcAt) return;
+  pcAt = Number(at); pcState = state; paintPc();
+}
+function pcText() {
+  if (pcNote) return pcNote;
+  if (!ws || ws.readyState !== 1) return "Conectando…";
+  if (!pcAt || Date.now() - pcAt > 35000) return "⚪ El ESP no responde";
+  return pcState === "on" ? "🟢 PC encendido" : "🌙 PC suspendido o apagado";
+}
+function paintPc() { const el = $("#pcState"); if (el) el.textContent = pcText(); }
+function pcStop() { clearInterval(ping); if (ws) { ws.onclose = null; ws.close(); ws = null; } wsKey = ""; }
+async function pcStart() {
+  if (!data.pc && !ws) return;
+  if (!data.pc || typeof WebSocket === "undefined" || document.hidden) return pcStop();
+  if (ws && wsKey === data.pc.k && ws.readyState < 2) return;
+  pcStop(); wsKey = data.pc.k; pcAt = 0;
+  topic = "bt/" + hexOf(await crypto.subtle.digest("SHA-256", enc.encode("topic:" + wsKey))).slice(0, 24);
+  if (ws || wsKey !== data.pc?.k) return;
+  const s = new WebSocket(BROKER, "mqtt");
+  s.binaryType = "arraybuffer";
+  let buffer = new Uint8Array(0);
+  s.onopen = () => s.send(packet(0x10, [...mstr("MQTT"), 4, 2, 0, 60, ...mstr("btw-" + uid())]));
+  s.onmessage = e => {
+    const { found, rest } = unpack(new Uint8Array([...buffer, ...new Uint8Array(e.data)]));
+    buffer = rest;
+    for (const p of found) {
+      if (p.type === 2) { s.send(packet(0x82, [0, 1, ...mstr(topic + "/st"), 0])); paintPc(); pcSend("status"); }
+      if (p.type === 3) onState(p.body);
+    }
+  };
+  s.onclose = () => { ws = null; clearInterval(ping); paintPc(); };
+  ws = s;
+  ping = setInterval(() => { if (s.readyState === 1) s.send(new Uint8Array([0xc0, 0])); paintPc(); }, 20000);
+}
+async function pcSend(cmd) {
+  if (!ws || ws.readyState !== 1) return false;
+  const text = cmd + "|" + Date.now();
+  const message = text + "|" + await sign(text);
+  ws.send(packet(0x30, [...mstr(topic + "/cmd"), ...enc.encode(message)]));
+  return true;
+}
+async function pcOrder(cmd, note) {
+  pcNote = await pcSend(cmd) ? note : "Sin conexión. Intenta de nuevo.";
+  paintPc();
+  setTimeout(() => { pcNote = ""; paintPc(); }, 12000);
+  if (!ws) pcStart();
+}
+function setPcKey(text) {
+  const k = String(text).trim().toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(k)) return false;
+  data.pc = { k, mod: Date.now() }; save();
+  return true;
+}
+function pcCard() {
+  return `<div class="card" style="--c:var(--acc);display:block"><b id="pcState">${esc(pcText())}</b>
+    <div class="row" style="justify-content:stretch;margin-bottom:0"><button class="btn" style="flex:1" data-act="pcOn">Encender PC</button><button class="btn alt" style="flex:1" data-act="pcSleep">Suspender</button></div></div>`;
 }
 
 /* ---------- Formularios ---------- */
@@ -655,6 +752,7 @@ function restore(text) {
   c.borrados = { ...data.borrados };
   for (const list of LISTS) for (const x of data[list]) if (!keep.has(x.id)) c.borrados[x.id] = now;
   for (const id of keep) delete c.borrados[id];
+  if (data.pc) c.pc = data.pc;
   data = c; storageOk = true;
 }
 
@@ -716,7 +814,11 @@ const actions = {
     + `<p class="sub">No uses la contraseña de tu correo ni la del trabajo. Si la olvidas, no se puede recuperar la copia de internet.</p>`,
     "Conectar", v => { connect(v); }),
   syncNow: () => { syncNow(); },
-  syncOff: () => { disconnect(); }
+  syncOff: () => { disconnect(); },
+  pcOn: () => { pcOrder("on", "Encendiendo…"); },
+  pcSleep: () => ask("Suspender el PC", "<p>Se suspende el computador de tu casa.</p>", "Suspender", () => { pcOrder("sleep", "Suspendiendo…"); }),
+  pcSetup: () => ask("Código de conexión", field(["k","Código (32 letras y números)","password"], ""), "Guardar",
+    v => setPcKey(v.k) ? undefined : "Ese código no es válido.")
 };
 
 document.addEventListener("click", e => {
@@ -750,7 +852,10 @@ window.goBack = () => {
   return false;
 };
 
+/* Enlace de instalación: el código llega después de # y no se envía a ningún servidor. */
+if (/^#pc=/.test(location.hash || "") && storageOk && setPcKey(location.hash.slice(4))) history.replaceState(null, "", location.pathname);
 render();
+document.addEventListener("visibilitychange", () => { if (document.hidden) pcStop(); else pcStart(); });
 navigator.storage?.persist?.().catch(() => {});
 /* La app de Android antigua guardaba aparte: se traen esos datos una sola vez. */
 try {

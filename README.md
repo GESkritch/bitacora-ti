@@ -10,6 +10,16 @@ Bitácora para soporte informático, en el PC y en Android.
 ## Funciones
 Casos de soporte con historial por fecha de solución, inventario de equipos, pendientes y mantenciones repetidas, notas, contactos, informe del mes, exportación a Excel (CSV), respaldo, colores y modo oscuro.
 
+## Encender y suspender el PC
+Desde la app, incluso fuera de casa. La orden va firmada con un código secreto por un servidor MQTT gratuito (`broker.hivemq.com`) hasta un ESP8266 en la casa, que despierta el PC por la red (Wake-on-LAN). Un programa pequeño en el PC avisa que está encendido y lo suspende. El servidor es público y sin garantía: puede ver que hay órdenes, pero no puede crearlas sin el código.
+
+Instalación (una vez):
+1. En el PC: `powershell -ExecutionPolicy Bypass -File pc\instalar.ps1`. El código queda en `%LOCALAPPDATA%\BitacoraPC\clave.txt`.
+2. En el ESP: graba `pc/esp_pc/esp_pc.ino` (placa NodeMCU 1.0, librería PubSubClient) y envíale por USB a 115200 la línea `CFG<tab>red<tab>clave WiFi<tab>código<tab>MAC del PC` (la MAC con guiones).
+3. En la app: **Más → Mi PC → Poner código**. Se sincroniza con tus otros aparatos.
+
+Requisitos: PC por cable de red, con *Reactivar en Magic Packet* activado, y el ESP siempre con corriente (mejor un cargador de celular).
+
 ## Datos y seguridad
 Los datos quedan en cada aparato, sin cifrar. La sincronización es opcional: sube una copia cifrada (AES-GCM) a un repositorio privado de GitHub con un código de acceso limitado a ese repositorio. Este repositorio no contiene datos, claves ni la firma de la APK.
 
@@ -25,6 +35,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 Al publicar una versión: subir `VERSION` en `index.html`, actualizar este archivo y crear el release.
 
 ## Versiones
+- **1.6:** encender y suspender el PC de la casa desde la app (ESP8266).
 - **1.5:** respaldos cifrados en GitHub (`respaldos/` del repositorio privado), semanal y a mano; enlaces a documentos de Drive u OneDrive.
 - **1.4:** colores más vivos; la barra de Android sigue el color elegido.
 - **1.3:** diseño más simple, editor a pantalla completa, importar sumando datos, número de versión.
