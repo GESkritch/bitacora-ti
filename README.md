@@ -18,7 +18,7 @@ Instalación (una vez):
 2. En el ESP: graba `pc/esp_pc/esp_pc.ino` (placa NodeMCU 1.0, librería PubSubClient) y envíale por USB a 115200 la línea `CFG<tab>red<tab>clave WiFi<tab>código<tab>MAC del PC` (la MAC con guiones).
 3. En la app: **Más → Mi PC → Poner código**. Se sincroniza con tus otros aparatos.
 
-Tras despertarlo a distancia queda encendido hasta tocar **Suspender** o usar el teclado o el mouse.
+Con el programa instalado el PC no se duerme solo (la pantalla sí se apaga): queda encendido hasta tocar **Suspender** o suspenderlo desde Windows.
 
 Requisitos: PC por cable de red, con *Reactivar en Magic Packet* activado, y el ESP siempre con corriente (mejor un cargador de celular).
 

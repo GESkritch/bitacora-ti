@@ -9,7 +9,7 @@ $mutex = New-Object Threading.Mutex($true, 'Local\BitacoraPC', [ref]$nuevo)
 if (-not $nuevo) { exit }
 
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type -Namespace Bt -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); [StructLayout(LayoutKind.Sequential)] public struct Ultimo { public uint tam; public uint momento; } [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref Ultimo u);'
+Add-Type -Namespace Bt -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
 $hmac = New-Object Security.Cryptography.HMACSHA256
 $hmac.Key = [Text.Encoding]::ASCII.GetBytes($clave)
 function Firmar($t) { -join ($hmac.ComputeHash([Text.Encoding]::ASCII.GetBytes($t)) | ForEach-Object { $_.ToString('x2') }) }
@@ -19,11 +19,10 @@ function Anotar($t) {
   Add-Content $log "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $t"
 }
 
-# Momento del último uso del teclado o mouse.
-function Entrada {
-  $u = New-Object Bt.Power+Ultimo; $u.tam = 8
-  [void][Bt.Power]::GetLastInputInfo([ref]$u); $u.momento
-}
+# El PC no se duerme solo (aunque la pantalla se apague): solo al pedir suspender o desde Windows.
+function Despierto { [void][Bt.Power]::SetThreadExecutionState([uint32]2147483649) }
+function Soltar { [void][Bt.Power]::SetThreadExecutionState([uint32]2147483648) }
+Despierto
 
 $udp = New-Object Net.Sockets.UdpClient(0)
 $udp.EnableBroadcast = $true
@@ -41,21 +40,14 @@ function Destinos {
   }
 }
 $enviados = New-Object Collections.Generic.Queue[string]
-$antes = Get-Date; $despierto = $null; $conectado = $false; $suspendido = [datetime]::MinValue
+$antes = Get-Date; $conectado = $false; $suspendido = [datetime]::MinValue
 Anotar "inicio$(if ($Simular) { ' (simulado)' })"
 
 while ($true) {
   try {
     $ahora = Get-Date
-    # Un salto de tiempo significa que acaba de despertar. Si nadie usa el teclado o el mouse
-    # (se despertó a distancia), queda encendido hasta que se pida suspender.
-    if (($ahora - $antes).TotalSeconds -gt 20) {
-      [void][Bt.Power]::SetThreadExecutionState([uint32]2147483649)
-      $despierto = Entrada; Anotar 'despertó'
-    }
-    if ($null -ne $despierto -and (Entrada) -ne $despierto) {
-      [void][Bt.Power]::SetThreadExecutionState([uint32]2147483648); $despierto = $null; Anotar 'en uso: vuelve el reposo normal'
-    }
+    # Un salto de tiempo significa que acaba de despertar.
+    if (($ahora - $antes).TotalSeconds -gt 20) { Despierto; Anotar 'despertó' }
     $antes = $ahora
 
     $nonce = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString()
@@ -72,9 +64,10 @@ while ($true) {
       if ($r[0] -eq 'sleep' -and ((Get-Date) - $suspendido).TotalSeconds -gt 30) {
         $suspendido = Get-Date
         $enviados.Clear()
-        [void][Bt.Power]::SetThreadExecutionState([uint32]2147483648); $despierto = $null
+        Soltar
         Anotar 'orden de suspender'
         if (-not $Simular) { [void][Windows.Forms.Application]::SetSuspendState([Windows.Forms.PowerState]::Suspend, $false, $false); $suspendido = Get-Date }
+        Despierto
       }
     }
     Start-Sleep -Seconds 3
