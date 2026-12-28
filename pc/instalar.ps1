@@ -10,4 +10,7 @@ if (-not (Test-Path "$destino\clave.txt")) {
 $orden = "conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$destino\agente.ps1`""
 Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' BitacoraPC $orden
 Start-Process conhost.exe -ArgumentList "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$destino\agente.ps1`""
+# Sin "modo ausente": Suspender debe dormir el PC, no solo apagar la pantalla.
+foreach ($v in '/setacvalueindex','/setdcvalueindex') { powercfg $v SCHEME_CURRENT 238c9fa8-0aad-41ed-83f4-97be242c8f20 25dfa149-5dd1-4736-b5ab-e8a37b5b8187 0 }
+powercfg /setactive SCHEME_CURRENT
 "Instalado en $destino"
