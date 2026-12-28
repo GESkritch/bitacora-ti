@@ -24,7 +24,7 @@ PubSubClient mqtt(net);
 WiFiUDP udp;
 String topicCmd, topicState, line;
 uint64_t lastCmd = 0;
-uint32_t seen = 0, sleepUntil = 0, lastState = 0, lastTry = 0;
+uint32_t seen = 0, sleepUntil = 0, lastState = 0, lastTry = 0, watching = 0;
 bool pcOn = false;
 
 bool configured() { return cfg.magic == MAGIC; }
@@ -84,6 +84,7 @@ void onMessage(char*, byte* payload, unsigned int length) {
   if (type == "on" || type == "sleep") {   // se guarda: tras reiniciar no se repite una orden vieja
     EEPROM.put(sizeof cfg, lastCmd); EEPROM.commit();
   }
+  if (type == "status") watching = millis();
   if (type == "on") { sleepUntil = 0; wake(); }
   else if (type == "sleep") sleepUntil = millis() + 15000;
   publishState();
@@ -173,7 +174,7 @@ void loop() {
   }
   if (!configured() || WiFi.status() != WL_CONNECTED) return;
   agent();
-  bool on = seen && millis() - seen < 12000;
+  bool on = seen && millis() - seen < 9000;
   if (on != pcOn) { pcOn = on; publishState(); }
   if (!mqtt.connected()) {
     if (!lastTry || millis() - lastTry > 10000) {
@@ -184,7 +185,8 @@ void loop() {
     }
   } else {
     mqtt.loop();
-    if (millis() - lastState > 10000) publishState();
+    // Solo informa seguido mientras alguien mira la pantalla "Mi PC".
+    if (watching && millis() - watching < 12000 && millis() - lastState > 3000) publishState();
   }
   digitalWrite(LED_BUILTIN, mqtt.connected() ? HIGH : LOW);   // LED encendido = sin conexión
 }

@@ -89,7 +89,7 @@ nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);borde
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "1.6";
+const VERSION = "1.7";
 const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
@@ -271,7 +271,7 @@ const views = {
     const soon = data.equipos.filter(e => e.garantia && e.garantia >= today() && e.garantia <= addDays(today(), 60));
     const old = !data.lastBackup || data.lastBackup < addDays(today(), -14);
     const total = LISTS.reduce((t, l) => t + data[l].length, 0);
-    return (data.pc ? pcCard() : "") + `<div class="tiles">${[["casos",cases.length,"Casos abiertos"],["tareas",tasks.length,"Pendientes"],["equipos",bad.length,"Equipos con problema"]]
+    return (data.pc ? `<div class="menu" style="margin-bottom:10px"><button data-act="goPc">Mi PC: encender o suspender<span>›</span></button></div>` : "") + `<div class="tiles">${[["casos",cases.length,"Casos abiertos"],["tareas",tasks.length,"Pendientes"],["equipos",bad.length,"Equipos con problema"]]
         .map(([id, n, t]) => `<button data-act="tab" data-id="${id}"><b>${n}</b>${t}</button>`).join("")}</div>
       <div class="row" style="justify-content:stretch"><button class="btn" style="flex:1" data-act="new" data-list="casos">+ Caso</button><button class="btn alt" style="flex:1" data-act="new" data-list="notas">+ Nota</button></div>`
       + (total && old ? `<div class="card" style="--c:var(--warn);margin-top:12px"><div class="grow sub">Hace tiempo que no guardas un respaldo.</div><button class="btn alt" data-act="export">Respaldar</button></div>` : "")
@@ -522,18 +522,19 @@ async function onState(body) {
 function pcText() {
   if (pcNote) return pcNote;
   if (!ws || ws.readyState !== 1) return "Conectando…";
-  if (!pcAt || Date.now() - pcAt > 35000) return "⚪ El ESP no responde";
+  if (!pcAt || Date.now() - pcAt > 10000) return "⚪ El ESP no responde";
   return pcState === "on" ? "🟢 PC encendido" : "🌙 PC suspendido o apagado";
 }
 function paintPc() { const el = $("#pcState"); if (el) el.textContent = pcText(); }
 function pcStop() { clearInterval(ping); if (ws) { ws.onclose = null; ws.close(); ws = null; } wsKey = ""; }
 async function pcStart() {
-  if (!data.pc && !ws) return;
-  if (!data.pc || typeof WebSocket === "undefined" || document.hidden) return pcStop();
+  /* Solo se consulta con la pantalla "Mi PC" abierta. */
+  const wanted = () => data.pc && tab === "more" && page === "pc" && !document.hidden;
+  if (!wanted() || typeof WebSocket === "undefined") { if (ws) pcStop(); return; }
   if (ws && wsKey === data.pc.k && ws.readyState < 2) return;
   pcStop(); wsKey = data.pc.k; pcAt = 0;
   topic = "bt/" + hexOf(await crypto.subtle.digest("SHA-256", enc.encode("topic:" + wsKey))).slice(0, 24);
-  if (ws || wsKey !== data.pc?.k) return;
+  if (ws || !wanted() || wsKey !== data.pc?.k) return;
   const s = new WebSocket(BROKER, "mqtt");
   s.binaryType = "arraybuffer";
   let buffer = new Uint8Array(0);
@@ -548,7 +549,8 @@ async function pcStart() {
   };
   s.onclose = () => { ws = null; clearInterval(ping); paintPc(); };
   ws = s;
-  ping = setInterval(() => { if (s.readyState === 1) s.send(new Uint8Array([0xc0, 0])); paintPc(); }, 20000);
+  let beat = 0;
+  ping = setInterval(() => { if (++beat % 2 === 0) pcSend("status"); paintPc(); }, 2000);
 }
 async function pcSend(cmd) {
   if (!ws || ws.readyState !== 1) return false;
@@ -815,6 +817,7 @@ const actions = {
     "Conectar", v => { connect(v); }),
   syncNow: () => { syncNow(); },
   syncOff: () => { disconnect(); },
+  goPc: () => { goto("more"); page = "pc"; },
   pcOn: () => { pcOrder("on", "Encendiendo…"); },
   pcSleep: () => ask("Suspender el PC", "<p>Se suspende el computador de tu casa.</p>", "Suspender", () => { pcOrder("sleep", "Suspendiendo…"); }),
   pcSetup: () => ask("Código de conexión", field(["k","Código (32 letras y números)","password"], ""), "Guardar",

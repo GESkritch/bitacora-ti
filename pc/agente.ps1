@@ -9,7 +9,7 @@ $mutex = New-Object Threading.Mutex($true, 'Local\BitacoraPC', [ref]$nuevo)
 if (-not $nuevo) { exit }
 
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type -Namespace Bt -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'
+Add-Type -Namespace Bt -Name Power -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f); [StructLayout(LayoutKind.Sequential)] public struct Ultimo { public uint tam; public uint momento; } [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref Ultimo u);'
 $hmac = New-Object Security.Cryptography.HMACSHA256
 $hmac.Key = [Text.Encoding]::ASCII.GetBytes($clave)
 function Firmar($t) { -join ($hmac.ComputeHash([Text.Encoding]::ASCII.GetBytes($t)) | ForEach-Object { $_.ToString('x2') }) }
@@ -17,6 +17,12 @@ function Anotar($t) {
   $log = "$carpeta\agente.log"
   if ((Test-Path $log) -and (Get-Item $log).Length -gt 100KB) { Remove-Item $log }
   Add-Content $log "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $t"
+}
+
+# Momento del último uso del teclado o mouse.
+function Entrada {
+  $u = New-Object Bt.Power+Ultimo; $u.tam = 8
+  [void][Bt.Power]::GetLastInputInfo([ref]$u); $u.momento
 }
 
 $udp = New-Object Net.Sockets.UdpClient(0)
@@ -41,13 +47,15 @@ Anotar "inicio$(if ($Simular) { ' (simulado)' })"
 while ($true) {
   try {
     $ahora = Get-Date
-    # Un salto de tiempo significa que acaba de despertar. Windows lo volvería a suspender
-    # a los 2 minutos si nadie toca el teclado, así que se le pide quedarse 15 minutos.
+    # Un salto de tiempo significa que acaba de despertar. Si nadie usa el teclado o el mouse
+    # (se despertó a distancia), queda encendido hasta que se pida suspender.
     if (($ahora - $antes).TotalSeconds -gt 20) {
       [void][Bt.Power]::SetThreadExecutionState([uint32]2147483649)
-      $despierto = $ahora.AddMinutes(15); Anotar 'despertó'
+      $despierto = Entrada; Anotar 'despertó'
     }
-    if ($despierto -and $ahora -gt $despierto) { [void][Bt.Power]::SetThreadExecutionState([uint32]2147483648); $despierto = $null }
+    if ($null -ne $despierto -and (Entrada) -ne $despierto) {
+      [void][Bt.Power]::SetThreadExecutionState([uint32]2147483648); $despierto = $null; Anotar 'en uso: vuelve el reposo normal'
+    }
     $antes = $ahora
 
     $nonce = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds().ToString()
