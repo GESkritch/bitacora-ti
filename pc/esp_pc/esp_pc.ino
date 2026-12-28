@@ -24,7 +24,7 @@ PubSubClient mqtt(net);
 WiFiUDP udp;
 String topicCmd, topicState, line, order;
 uint64_t lastCmd = 0;
-uint32_t seen = 0, sleepUntil = 0, lastState = 0, lastTry = 0, watching = 0;
+uint32_t seen = 0, sleepUntil = 0, lastState = 0, lastTry = 0, watching = 0, linked = 0;
 bool pcOn = false;
 
 bool configured() { return cfg.magic == MAGIC; }
@@ -55,7 +55,8 @@ void publishState() {
   uint64_t t = nowMs();
   if (!t || !mqtt.connected()) return;
   char num[21]; snprintf(num, sizeof num, "%llu", t);
-  String m = String("st|") + num + "|" + (pcOn ? "on" : "off");
+  char ack[21]; snprintf(ack, sizeof ack, "%llu", lastCmd);   // última orden aceptada
+  String m = String("st|") + num + "|" + (pcOn ? "on" : "off") + "|" + ack;
   mqtt.publish(topicState.c_str(), (m + "|" + sign(m)).c_str());
   lastState = millis();
 }
@@ -78,13 +79,12 @@ void onMessage(char*, byte* payload, unsigned int length) {
   for (unsigned int i = 0; i < length; i++) msg += (char)payload[i];
   if (!verify(msg, type, stamp)) return;
   uint64_t t = strtoull(stamp.c_str(), nullptr, 10), now = nowMs();
-  if (!now || t <= lastCmd || t + 120000ULL < now || t > now + 120000ULL) return;
+  if (!now || t + 120000ULL < now || t > now + 120000ULL) return;
+  if (type == "status") { watching = millis(); publishState(); return; }
+  if (t <= lastCmd || (type != "on" && type != "sleep" && type != "off")) return;
   lastCmd = t;
   Serial.println("orden " + type);
-  if (type == "on" || type == "sleep" || type == "off") {   // se guarda: tras reiniciar no se repite una orden vieja
-    EEPROM.put(sizeof cfg, lastCmd); EEPROM.commit();
-  }
-  if (type == "status") watching = millis();
+  EEPROM.put(sizeof cfg, lastCmd); EEPROM.commit();   // tras reiniciar no se repite una orden vieja
   if (type == "on") { sleepUntil = 0; wake(); }
   else if (type == "sleep" || type == "off") { order = type; sleepUntil = millis() + 15000; }
   publishState();
@@ -172,7 +172,10 @@ void loop() {
       line = "";
     } else if (line.length() < 200) line += c;
   }
-  if (!configured() || WiFi.status() != WL_CONNECTED) return;
+  if (!configured()) return;
+  if (mqtt.connected()) linked = millis();
+  else if (millis() - linked > 600000) ESP.restart();   // 10 minutos sin conexión: empezar de nuevo
+  if (WiFi.status() != WL_CONNECTED) return;
   agent();
   bool on = seen && millis() - seen < 9000;
   if (on != pcOn) { pcOn = on; publishState(); }

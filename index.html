@@ -89,7 +89,7 @@ nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);borde
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "1.8";
+const VERSION = "1.9";
 const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
@@ -487,7 +487,7 @@ function disconnect() {
 /* ---------- Encender y suspender el PC de la casa ---------- */
 /* La orden viaja firmada por un intermediario gratuito (MQTT) hasta el ESP, que despierta el PC. */
 const BROKER = "wss://broker.hivemq.com:8884/mqtt";
-let ws = null, wsKey = "", ping = 0, pcState = "", pcAt = 0, pcNote = "", topic = "";
+let ws = null, wsKey = "", ping = 0, pcState = "", pcAt = 0, pcNote = "", topic = "", pcReady = false, pcAck = "", pcWait = "", pcTimer = 0;
 const enc = { encode: t => new TextEncoder().encode(t) };
 const hexOf = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
 async function sign(text) {
@@ -514,10 +514,10 @@ function unpack(bytes) {
 }
 async function onState(body) {
   const text = new TextDecoder().decode(body.slice(2 + (body[0] << 8 | body[1])));
-  const [kind, at, state, mac] = text.split("|");
-  if (kind !== "st" || Math.abs(Date.now() - Number(at)) > 120000 || mac !== await sign([kind, at, state].join("|"))) return;
+  const [kind, at, state, ack, mac] = text.split("|");
+  if (kind !== "st" || Math.abs(Date.now() - Number(at)) > 120000 || mac !== await sign([kind, at, state, ack].join("|"))) return;
   if (Number(at) < pcAt) return;
-  pcAt = Number(at); pcState = state; paintPc();
+  pcAt = Number(at); pcState = state; pcAck = ack; pcConfirm(); paintPc();
 }
 function pcText() {
   if (pcNote) return pcNote;
@@ -526,7 +526,7 @@ function pcText() {
   return pcState === "on" ? "🟢 PC encendido" : "🌙 PC suspendido o apagado";
 }
 function paintPc() { const el = $("#pcState"); if (el) el.textContent = pcText(); }
-function pcStop() { clearInterval(ping); if (ws) { ws.onclose = null; ws.close(); ws = null; } wsKey = ""; }
+function pcStop() { pcReady = false; clearInterval(ping); if (ws) { ws.onclose = null; ws.close(); ws = null; } wsKey = ""; }
 async function pcStart() {
   /* Solo se consulta con la pantalla "Mi PC" abierta. */
   const wanted = () => data.pc && tab === "more" && page === "pc" && !document.hidden;
@@ -543,27 +543,37 @@ async function pcStart() {
     const { found, rest } = unpack(new Uint8Array([...buffer, ...new Uint8Array(e.data)]));
     buffer = rest;
     for (const p of found) {
-      if (p.type === 2) { s.send(packet(0x82, [0, 1, ...mstr(topic + "/st"), 0])); paintPc(); pcSend("status"); }
+      if (p.type === 2) { pcReady = true; s.send(packet(0x82, [0, 1, ...mstr(topic + "/st"), 0])); paintPc(); pcSend("status"); }
       if (p.type === 3) onState(p.body);
     }
   };
-  s.onclose = () => { ws = null; clearInterval(ping); paintPc(); };
+  s.onclose = () => { ws = null; pcReady = false; clearInterval(ping); paintPc(); };
   ws = s;
   let beat = 0;
   ping = setInterval(() => { if (++beat % 2 === 0) pcSend("status"); paintPc(); }, 2000);
 }
-async function pcSend(cmd) {
-  if (!ws || ws.readyState !== 1) return false;
-  const text = cmd + "|" + Date.now();
+async function pcSend(cmd, at = Date.now()) {
+  if (!pcReady || !ws || ws.readyState !== 1) return false;
+  const text = cmd + "|" + at;
   const message = text + "|" + await sign(text);
   ws.send(packet(0x30, [...mstr(topic + "/cmd"), ...enc.encode(message)]));
   return true;
 }
+function pcSay(text, seconds) {
+  clearTimeout(pcTimer); pcNote = text; paintPc();
+  if (seconds) pcTimer = setTimeout(() => { pcNote = ""; paintPc(); }, seconds * 1000);
+}
+/* El ESP devuelve el número de la última orden que aceptó: así se sabe que llegó. */
+function pcConfirm() {
+  if (!pcWait || pcAck !== pcWait.at) return;
+  const text = pcWait.note; pcWait = ""; pcSay(text, 12);
+}
 async function pcOrder(cmd, note) {
-  pcNote = await pcSend(cmd) ? note : "Sin conexión. Intenta de nuevo.";
-  paintPc();
-  setTimeout(() => { pcNote = ""; paintPc(); }, 12000);
-  if (!ws) pcStart();
+  const at = Date.now();
+  pcWait = { at: String(at), note };
+  if (!await pcSend(cmd, at)) { pcWait = ""; pcSay("Sin conexión. Intenta de nuevo.", 8); if (!ws) pcStart(); return; }
+  pcSay("Enviando…");
+  pcTimer = setTimeout(() => { pcWait = ""; pcSay("El ESP no confirmó. Revisa que esté enchufado y la hora automática del celular.", 12); }, 8000);
 }
 function setPcKey(text) {
   const k = String(text).trim().toLowerCase();

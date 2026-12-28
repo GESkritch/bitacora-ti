@@ -41,6 +41,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 Al publicar una versión: subir `VERSION` en `index.html`, actualizar este archivo y crear el release.
 
 ## Versiones
+- **1.9:** la app confirma que el ESP recibió cada orden; el programa del PC se reabre solo y el ESP se reinicia si pierde la conexión.
 - **1.8:** botón Apagar; Encender también prende el PC apagado si la BIOS lo permite.
 - **1.7:** el estado del PC y del ESP se consulta solo con **Mi PC** abierto y se actualiza en unos 10 segundos; despertado a distancia, el PC ya no se vuelve a dormir solo.
 - **1.6:** encender y suspender el PC de la casa desde la app (ESP8266).
