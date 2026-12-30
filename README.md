@@ -8,7 +8,22 @@ Bitácora para soporte informático, en el PC y en Android.
 - **APK:** en [Releases](https://github.com/GESkritch/bitacora-ti/releases)
 
 ## Funciones
-Casos de soporte con historial por fecha de solución, inventario de equipos, casos programados y mantenciones repetidas, notas, contactos, informe del mes, exportación a Excel (CSV), respaldo, colores y modo oscuro.
+- **Casos** de soporte con historial, programados y mantenciones repetidas. Al anotar o cerrar uno, muestra cómo se resolvió algo parecido.
+- **Equipos** con ficha: datos, garantía, historial de casos y aviso si repite IP o número de serie.
+- **Importar el inventario** desde Excel (.xlsx), CSV, celdas pegadas o MeshCentral. Muestra qué cambiará antes de guardar y se puede deshacer.
+- **Buscar en todo** desde Inicio, sin importar tildes.
+- **Informe** de cualquier mes: tipos de problema, lugares, equipos con más casos y tiempo de solución. Se copia o se imprime (PDF).
+- Notas, contactos, documentos, exportación a Excel (CSV), respaldo, colores y modo oscuro.
+- Lo escrito a medias se recupera si la app se cierra.
+
+En el PC: `/` va al buscador y `Ctrl+Enter` guarda.
+
+### Importar desde MeshCentral
+1. En MeshCentral marca los equipos y toca **Group Action** (Acción de Grupo) → **Export device information**.
+2. Marca **Include device details** (agrega serie, marca, procesador y memoria) y baja el CSV o el JSON. El JSON trae más: modelo, discos y usuario conectado.
+3. En la app: **Equipos → Importar desde Excel o MeshCentral**.
+
+Al importar de nuevo se actualizan los mismos equipos (por su identificador, serie o nombre). Solo se cambia lo que puso MeshCentral o está vacío: lo escrito a mano se respeta y nada se borra. Las claves de BitLocker que pudiera traer el archivo no se guardan.
 
 ## Encender, suspender y apagar el PC
 Desde la app, incluso fuera de casa. La orden va firmada con un código secreto por un servidor MQTT gratuito (`broker.hivemq.com`) hasta un ESP8266 en la casa, que despierta el PC por la red (Wake-on-LAN). Un programa pequeño en el PC avisa que está encendido y lo suspende. El servidor es público y sin garantía: puede ver que hay órdenes, pero no puede crearlas sin el código.
@@ -41,6 +56,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 Al publicar una versión: subir `VERSION` en `index.html`, actualizar este archivo y crear el release.
 
 ## Versiones
+- **2.1:** importar inventario desde Excel y MeshCentral, ficha del equipo, buscar en todo, informe por mes, soluciones anteriores, borradores y deshacer. Sincronización más segura: junta los cambios de dos aparatos campo por campo, gasta menos datos y avisa en Inicio si deja de funcionar. Abre rápido con mala conexión y se actualiza sola también después de usarse sin internet.
 - **2.0:** los pendientes ahora son casos (se convierten solos): fecha "Para cuándo", mantenciones repetidas y vista de Programados.
 - **1.9:** la app confirma que el ESP recibió cada orden; el programa del PC se reabre solo y el ESP se reinicia si pierde la conexión.
 - **1.8:** botón Apagar; Encender también prende el PC apagado si la BIOS lo permite.

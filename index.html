@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
 <title>Bitácora TI</title>
-<meta name="claude:search" content="Bitácora para soporte informático en el celular, en español. Permite registrar casos, inventario de equipos, mantenciones programadas, notas y contactos, buscar, exportar a CSV y respaldar.">
+<meta name="claude:search" content="Bitácora para soporte informático en el celular, en español. Permite registrar casos, inventario de equipos (también desde Excel o MeshCentral), mantenciones programadas, notas y contactos, buscar, exportar a CSV y respaldar.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon-192.png">
 <style>
@@ -29,9 +29,9 @@ button.card{cursor:pointer}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .tiles button{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 4px;color:var(--tx);font:inherit;font-size:.75rem;cursor:pointer}
 .tiles b{display:block;font-size:1.5rem}
-.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer}
+.btn{background:var(--acc);color:var(--ink,#fff);border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer}
 .btn.alt{background:var(--card);color:var(--tx);border:1px solid var(--line)}
-.btn.del{background:var(--bad)}
+.btn.del{background:var(--bad);color:#fff}
 .chips{display:flex;gap:6px;overflow-x:auto;margin:8px 0}
 .chips button{white-space:nowrap;border:1px solid var(--line);background:var(--card);color:var(--tx);border-radius:20px;padding:6px 12px;font:inherit;font-size:.85rem;cursor:pointer}
 .chips button.on{border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--acc);font-weight:700}
@@ -77,6 +77,16 @@ header{background:linear-gradient(120deg,var(--acc),#7c3aed);border-radius:0 0 2
 .card{border-width:0 0 0 5px}
 h2{color:color-mix(in srgb,var(--acc) 70%,var(--tx))}
 .chips button.on{background:var(--acc);border-color:var(--acc);color:#fff;box-shadow:none}
+.facts{background:var(--card);border-radius:14px;padding:4px 14px;margin:10px 0;box-shadow:0 1px 3px #0000000f}
+.facts div{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+.facts div:last-child{border-bottom:0}
+.facts span{color:var(--mut)}.facts b{font-weight:600;text-align:right;overflow-wrap:anywhere;min-width:0}
+.hint{background:color-mix(in srgb,var(--ok) 12%,var(--card));border-radius:10px;padding:10px 12px;margin:8px 0;font-size:.88rem;white-space:pre-wrap;overflow-wrap:anywhere}
+details{margin:14px 0}summary{cursor:pointer;color:var(--mut);padding:6px 0}
+#search{margin-bottom:12px}
+dialog .card{background:var(--bg)}
+.paper{display:none}
+@media print{:root,:root[data-theme="dark"]{--tx:#000;--mut:#444;--card:#fff;--line:#ccc;--acc:#000}header,nav,button,.link,.noprint{display:none!important}body{background:#fff}main{max-width:none;padding:0}.facts{box-shadow:none}.paper{display:block;white-space:pre-wrap;font-size:.9rem}}
 nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);border-radius:14px;width:46px;height:27px;padding:2px 0}
 </style>
 </head>
@@ -86,10 +96,11 @@ nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);borde
 <nav id="nav"></nav>
 <dialog id="dlg"></dialog>
 <input type="file" id="file" accept=".json,application/json" hidden>
+<input type="file" id="sheet" hidden>
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "2.0";
+const VERSION = "2.1";
 const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
@@ -97,23 +108,37 @@ const blank = () => ({ title:"", theme:"auto", accent:ACCENTS[0], lastBackup:"",
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
 const color = c => /^#[0-9a-f]{6}$/i.test(c) ? c : ACCENTS[0];
 const iso = d => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const today = () => iso(new Date());
 const addDays = (date, n) => { const d = new Date(date + "T12:00"); d.setDate(d.getDate() + n); return iso(d); };
-const niceDate = s => /^\d{4}-\d\d-\d\d$/.test(s) ? new Date(s + "T12:00").toLocaleDateString("es", { day:"numeric", month:"short", year:"numeric" }) : "Sin fecha";
+/* Los plazos en meses usan el calendario, para que "cada año" caiga siempre en la misma fecha. */
+const MONTHS = { 90:3, 180:6, 365:12 };
+function nextDate(from, every) {
+  if (!MONTHS[every]) return addDays(from, every);
+  const [y, m, d] = from.split("-").map(Number), month = m - 1 + MONTHS[every];
+  return iso(new Date(y, month, Math.min(d, new Date(y, month + 1, 0).getDate()), 12));
+}
+const isDate = s => /^\d{4}-\d\d-\d\d$/.test(s) && !isNaN(new Date(s + "T12:00"));
+/* Para comparar textos sin mayúsculas ni tildes. */
+const plain = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const niceDate = s => isDate(s) ? new Date(s + "T12:00").toLocaleDateString("es", { day:"numeric", month:"short", year:"numeric" }) : "Sin fecha";
 
 /* Campos de cada sección: [clave, etiqueta, tipo, opciones] */
+const KINDS = [["Mantenciones",/mantenc|preventiv/],["Impresoras",/impr[ei]|toner|tinta|escan|papel|atasc|etiquet/],["Red e internet",/internet|wi-?fi|\bred\b|cable|switch|router|conexion|\bvpn\b/],
+  ["Cuentas y claves",/clave|contrasena|password|cuenta|acceso|bloquead|permiso|usuario/],["Correo",/correo|outlook|mail/],["Teléfonos",/telefon|anexo|celular/],
+  ["Programas y sistemas",/sistema|programa|instal|office|excel|word|windows|actualiz|software|licencia|virus/],["Computadores",/\bpc\b|comput|notebook|pantalla|monitor|teclado|mouse|disco|lent[oa]|enciend|prend|memoria|camara|\bups\b/],["Otros",/^/]];
 const SCHEMA = {
   casos: { one:"caso", many:"Casos", fields:[
     ["titulo","¿Qué pasó o qué hay que hacer?"],["estado","Estado","select",STATUS],["prioridad","Prioridad","select",PRIORITY],
     ["para","Para cuándo (opcional)","date"],["lugar","Box, oficina o sector"],["quien","Quién lo pidió (funcionario)"],["equipo","Equipo","equipo"],
     ["detalle","Detalle","textarea"],["solucion","Cómo se resolvió","textarea"],
+    ["categoria","Tipo de problema (para el informe)","select",[["","Automático"], ...KINDS.map(k => [k[0], k[0]])]],
     ["cada","Se repite (mantenciones)","select",[["0","No se repite"],["7","Cada semana"],["30","Cada 30 días"],["90","Cada 3 meses"],["180","Cada 6 meses"],["365","Cada año"]]],
     ["fecha","Fecha del aviso","date"],["resuelto","Fecha de solución (se llena sola)","date"]] },
   equipos: { one:"equipo", many:"Inventario de equipos", fields:[
-    ["titulo","Nombre del equipo (ej.: PC Box 3)"],["tipo","Tipo","select",["PC","Notebook","Impresora","Red","Cámara","Teléfono","UPS","Otro"]],
+    ["titulo","Nombre del equipo (ej.: PC Box 3)"],["tipo","Tipo","select",["PC","Notebook","Servidor","Impresora","Red","Cámara","Teléfono","Tablet o celular","UPS","Otro"]],
     ["estado","Estado","select",["Operativo","Con falla","En reparación","De baja"]],["lugar","Ubicación"],["usuario","Quién lo usa"],
     ["marca","Marca y modelo"],["serie","N° de serie o inventario"],["ip","Dirección IP"],["garantia","Garantía hasta","date"],["detalle","Características y observaciones","textarea"]] },
   notas: { one:"nota", many:"Notas y procedimientos", fields:[
@@ -124,10 +149,13 @@ const SCHEMA = {
     ["titulo","Nombre"],["enlace","Enlace para compartir (Google Drive u OneDrive)","url"],["detalle","Para qué sirve","textarea"]] }
 };
 const LISTS = Object.keys(SCHEMA);
+/* Todas las listas de una copia, también las que agregue una versión más nueva: no se pierden al sincronizar. */
+const listsOf = d => Object.keys(d).filter(k => Array.isArray(d[k]));
+const modOf = x => Number(x?.mod) || 0;
 
 /* Los antiguos "pendientes" son ahora casos, con el mismo id para no duplicarlos entre aparatos. */
 function fromTask({ hecha, fecha = "", ...t }) {
-  const done = hecha === "si", at = Number(t.mod || 0);
+  const done = hecha === "si", at = modOf(t);
   return { ...t, para: fecha, fecha:"", estado: done ? "Resuelto" : "Abierto",
     resuelto: done ? (at ? iso(new Date(at)) : fecha) : "", resueltoEn: done && at ? String(at) : "" };
 }
@@ -140,12 +168,12 @@ function clean(raw) {
   const rows = list => (Array.isArray(raw[list]) ? raw[list] : [])
     .filter(x => x && typeof x === "object" && /^[a-z0-9]+$/i.test(x.id))
     .map(x => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, String(v ?? "")])));
-  for (const list of LISTS) d[list] = rows(list);
+  for (const list of new Set([...LISTS, ...listsOf(raw)])) if (list !== "tareas" && (list in d ? LISTS.includes(list) : true)) d[list] = rows(list);
   /* Un aparato sin actualizar puede seguir mandando pendientes: gana el cambio más nuevo. */
   for (const c of rows("tareas").map(fromTask)) {
     const i = d.casos.findIndex(x => x.id === c.id);
     if (i < 0) d.casos.push(c);
-    else if (Number(c.mod || 0) > Number(d.casos[i].mod || 0)) d.casos[i] = { ...d.casos[i], ...c };
+    else if (modOf(c) > modOf(d.casos[i])) d.casos[i] = { ...d.casos[i], ...c };
   }
   d.accent = color(d.accent);
   if (d.accent === "#0f766e") d.accent = ACCENTS[0]; /* antiguo color por defecto */
@@ -155,31 +183,61 @@ function clean(raw) {
   return d;
 }
 
-let data = blank(), storageOk = true;
+/* storageOk: se puede usar la memoria del navegador. saveOk: el último guardado resultó. */
+let data = blank(), storageOk = true, saveOk = true, lastText = null;
+const COPIES = { old: KEY + "-antes-2.0", undo: KEY + "-antes-restaurar", draft: KEY + "-borrador", damaged: KEY + "-danado" };
+const stored = key => { try { return localStorage.getItem(key); } catch (e) { return null; } };
 try {
   const saved = localStorage.getItem(KEY);
   if (saved) {
-    const parsed = JSON.parse(saved);
-    /* Copia de cómo estaba antes de convertir los pendientes, por si acaso. */
-    if (parsed?.tareas?.length && !localStorage.getItem(KEY + "-antes-2.0")) try { localStorage.setItem(KEY + "-antes-2.0", saved); } catch (e) {}
-    const c = clean(parsed);
-    if (c) data = c; else throw new Error("formato");
+    let parsed = null, c = null;
+    try { parsed = JSON.parse(saved); c = clean(parsed); } catch (e) {}
+    if (c) {
+      /* Copia de cómo estaba antes de convertir los pendientes, por si acaso. */
+      if (parsed.tareas?.length && !localStorage.getItem(COPIES.old)) try { localStorage.setItem(COPIES.old, saved); } catch (e) {}
+      data = c; lastText = saved;
+    } else localStorage.setItem(COPIES.damaged, saved); /* no se entiende: se aparta una copia y se empieza de nuevo */
   }
 } catch (e) { storageOk = false; }
 
+/* Suma lo que guardó otra pestaña del mismo navegador. */
+function absorb(text, settings) {
+  const c = clean(JSON.parse(text));
+  if (!c) return;
+  if (settings) for (const k of ["title","theme","accent","lastBackup"]) data[k] = c[k];
+  Object.assign(data, merge(data, c));
+}
 /* Si no se pudo leer lo guardado, no se sobrescribe. */
 function persist() {
   if (!storageOk) return;
-  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { storageOk = false; }
+  const other = stored(KEY);
+  if (other && other !== lastText) try {
+    /* Los ajustes que cambió otra ventana se conservan, salvo que aquí también se hayan cambiado. */
+    const theirs = JSON.parse(other), before = JSON.parse(lastText || "{}");
+    for (const k of ["title","theme","accent","lastBackup"]) if (typeof theirs[k] === "string" && data[k] === before[k]) data[k] = theirs[k];
+    absorb(other);
+  } catch (e) {}
+  const text = JSON.stringify(data);
+  /* Si la memoria está llena se liberan las copias viejas y se intenta otra vez. */
+  for (const extra of ["", COPIES.undo, COPIES.old]) {
+    try { if (extra) localStorage.removeItem(extra); localStorage.setItem(KEY, text); lastText = text; saveOk = true; return; } catch (e) {}
+  }
+  saveOk = false;
 }
 function save() { persist(); scheduleSync(); }
-const stamp = old => String(Math.max(Date.now(), Number(old?.mod || 0) + 1));
+/* Marca de cambio: siempre más nueva que la anterior y que un borrado, aunque el reloj de otro aparato esté adelantado. */
+const stamp = (old, id = old?.id) => String(Math.max(Date.now(), modOf(old) + 1, (data.borrados[id] || 0) + 1));
 const forget = id => {
   const item = LISTS.flatMap(l => data[l]).find(x => x.id === id);
-  data.borrados[id] = Math.max(Date.now(), Number(item?.mod || 0) + 1);
+  data.borrados[id] = Number(stamp(item, id));
 };
+/* Guarda cómo está todo, para poder deshacer una restauración o importación. */
+function keepUndo(what) {
+  try { localStorage.setItem(COPIES.undo, JSON.stringify({ at: Date.now(), what, data })); } catch (e) {}
+}
+function undoCopy() { try { return JSON.parse(stored(COPIES.undo)); } catch (e) { return null; } }
 
-let tab = "home", page = "", query = "", filter = "";
+let tab = "home", page = "", query = "", filter = "", from = null, drawnOn = "";
 
 const find = (list, id) => data[list].find(x => x.id === id);
 const rank = p => { const i = PRIORITY.indexOf(p); return i < 0 ? 1 : i; };
@@ -210,7 +268,7 @@ function sorted(list) {
 }
 
 const join = (...parts) => parts.filter(Boolean).map(esc).join(" · ");
-const card = (list, x, tone, sub, extra = "") => `<button class="card" style="--c:${tone}" data-act="edit" data-list="${list}" data-id="${x.id}">
+const card = (list, x, tone, sub, extra = "", act = "edit") => `<button class="card" style="--c:${tone}" data-act="${act}" data-list="${list}" data-id="${x.id}">
   <div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${sub}</div>${extra}</div></button>`;
 const CARDS = {
   casos: x => {
@@ -222,33 +280,50 @@ const CARDS = {
       <button class="btn ${done ? "alt" : ""}" data-act="${done ? "reopen" : "solve"}" data-id="${x.id}">${done ? "Reabrir" : "✓ Listo"}</button></div>`;
   },
   equipos: x => card("equipos", x, x.estado === "Operativo" ? "var(--ok)" : x.estado === "De baja" ? "var(--line)" : "var(--bad)",
-    join(x.tipo, x.estado, x.lugar, x.usuario, x.ip && "IP " + x.ip)),
+    join(x.tipo, x.estado, x.lugar, x.usuario, x.ip && "IP " + x.ip), "", "ficha"),
   notas: x => card("notas", x, "var(--acc)", esc(x.categoria), x.categoria === "Claves" ? `<div class="note">🔒 Toca para ver</div>` : `<div class="note">${esc(String(x.detalle ?? "").slice(0, 160))}${String(x.detalle ?? "").length > 160 ? "…" : ""}</div>`),
-  contactos: x => card("contactos", x, "var(--line)", join(x.cargo, x.fono, x.correo)),
+  contactos: x => `<div class="card"><div class="grow" data-act="edit" data-list="contactos" data-id="${x.id}" role="button" tabindex="0"><b>${esc(x.titulo)}</b><div class="sub">${join(x.cargo, x.fono, x.correo)}</div></div>${phoneButton(x)}</div>`,
   documentos: x => `<div class="card" style="--c:var(--acc)"><div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${esc(x.detalle)}</div></div>
-    ${/^https:\/\//i.test(x.enlace) ? `<a class="btn" style="text-decoration:none;color:#fff" href="${esc(x.enlace)}" ${window.Android ? "" : 'target="_blank" rel="noopener noreferrer"'}>Abrir</a>` : ""}
+    ${/^https:\/\//i.test(x.enlace) ? `<a class="btn" style="text-decoration:none" href="${esc(x.enlace)}" ${window.Android ? "" : 'target="_blank" rel="noopener noreferrer"'}>Abrir</a>` : ""}
     <button class="btn alt" data-act="edit" data-list="documentos" data-id="${x.id}">Editar</button></div>`
 };
+
+/* En el celular llama; en el PC (y en la APK, que no puede marcar) copia el número. */
+const touch = !!window.matchMedia("(pointer: coarse)").matches;
+function phoneButton(x) {
+  const number = String(x.fono ?? "").replace(/[^\d+*#]/g, "");
+  if (number.length < 3) return "";
+  return touch && !window.Android ? `<a class="btn alt" style="text-decoration:none" href="tel:${esc(encodeURIComponent(number))}">Llamar</a>` : `<button class="btn alt" data-act="copyPhone" data-id="${x.id}">Copiar</button>`;
+}
 
 const empty = t => `<div class="empty">${t}</div>`;
 const head = (title, list) => `<h2>${title}${list ? `<button class="btn" data-act="new" data-list="${list}">+ Agregar</button>` : ""}</h2>`;
 
 const FILTERS = { equipos:["estado", ["Operativo","Con falla","En reparación","De baja"]], notas:["categoria", SCHEMA.notas.fields.find(f => f[0] === "categoria")[3]] };
 
-/* Texto donde busca el buscador, incluido el nombre del equipo del caso. */
-const haystack = x => Object.entries(x).filter(([k]) => k !== "id").map(([, v]) => v).join(" ") + " " + (find("equipos", x.equipo)?.titulo || "");
+/* Texto donde busca el buscador: lo que se ve en el formulario, el nombre del equipo del caso y lo traído de MeshCentral. */
+const haystack = (list, x) => plain([...SCHEMA[list].fields.filter(f => !["equipo","cada"].includes(f[0])).map(f => x[f[0]]), find("equipos", x.equipo)?.titulo, x.meshInfo].join(" "));
+/* Tienen que estar todas las palabras, en cualquier orden y sin importar las tildes. */
+const search = (list, rows) => { const words = plain(query).split(/\s+/).filter(Boolean); return rows.filter(x => { const text = words.length && haystack(list, x); return words.every(w => text.includes(w)); }); };
 
 function results() {
+  if (tab === "home") return query.trim() ? searchAll() : homeBody();
   if (tab === "casos") return caseResults();
-  const q = query.toLowerCase(), key = FILTERS[tab]?.[0];
-  const list = sorted(tab).filter(x => (!filter || x[key] === filter) && haystack(x).toLowerCase().includes(q));
-  return list.map(CARDS[tab]).join("") || empty(q || filter ? "Sin resultados." : "Todavía no hay nada.");
+  const key = FILTERS[tab]?.[0];
+  return search(tab, sorted(tab).filter(x => !filter || x[key] === filter)).map(CARDS[tab]).join("") || empty(query || filter ? "Sin resultados." : "Todavía no hay nada.");
+}
+function searchAll() {
+  return LISTS.map(list => {
+    const found = search(list, sorted(list));
+    return found.length ? head(`${SCHEMA[list].many} (${found.length})`) + found.slice(0, 15).map(CARDS[list]).join("") + (found.length > 15 ? empty("Hay más: escribe otra palabra para acotar.") : "") : "";
+  }).join("") || empty("Sin resultados.");
 }
 
 /* Casos: por hacer, programados, o anteriores agrupados por mes de solución. */
 function caseResults() {
-  const q = query.toLowerCase(), old = filter === "old";
-  const list = (old ? solvedCases() : filter === "next" ? laterCases() : nowCases()).filter(x => haystack(x).toLowerCase().includes(q));
+  /* Al buscar se miran todos los casos, no solo los del filtro. */
+  const q = query.trim(), old = filter === "old" && !q;
+  const list = search("casos", q ? sorted("casos") : old ? solvedCases() : filter === "next" ? laterCases() : nowCases());
   let month = "";
   return list.map(c => {
     const m = solvedDate(c).slice(0, 7);
@@ -265,33 +340,102 @@ function listView() {
     + (tab === "casos" ? `<div class="chips">${[["", "Por hacer (" + nowCases().length + ")"], ["next", "Programados (" + laterCases().length + ")"], ["old", "Anteriores (" + solvedCases().length + ")"]]
         .map(([v, t]) => `<button class="${v === filter ? "on" : ""}" data-act="filter" data-id="${v}">${t}</button>`).join("")}</div>`
       : f ? `<div class="chips">${["", ...f[1]].map(v => `<button class="${v === filter ? "on" : ""}" data-act="filter" data-id="${esc(v)}">${esc(v || "Todos")}</button>`).join("")}</div>` : "<br><br>")
-    + `<div id="results">${results()}</div>`;
+    + `<div id="results">${results()}</div>`
+    + (tab === "equipos" ? `<button class="link" data-act="importList" data-id="equipos">Importar desde Excel o MeshCentral</button>` : "");
 }
 
+/* Ficha del equipo: sus datos y todo lo que le ha pasado. */
+const facts = rows => rows.some(r => r[1]) ? `<div class="facts">${rows.filter(r => r[1]).map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>` : "";
+const infoRows = text => String(text || "").split("\n").map(line => { const i = line.indexOf(": "); return i < 0 ? ["", line] : [line.slice(0, i), line.slice(i + 2)]; });
+function twins(e) {
+  return [["ip","la dirección IP"],["serie","el número de serie"]].map(([k, what]) => {
+    const same = plain(e[k]).trim() && data.equipos.find(x => x.id !== e.id && x.estado !== "De baja" && plain(x[k]).trim() === plain(e[k]).trim());
+    return same ? `Comparte ${what} con ${same.titulo}.` : "";
+  }).filter(Boolean);
+}
+function equipmentView(e) {
+  const cases = sorted("casos").filter(c => c.equipo === e.id), open = cases.filter(c => c.estado !== "Resuelto").length;
+  const web = /^\d{1,3}(\.\d{1,3}){3}$/.test(e.ip) && !window.Android ? `<a class="btn alt" style="text-decoration:none" href="http://${e.ip}/" target="_blank" rel="noopener noreferrer">Abrir IP</a>` : "";
+  const row = (key, label = SCHEMA.equipos.fields.find(f => f[0] === key)[1]) => [label, e[key]];
+  return `<button class="link" data-act="back">‹ Volver</button>` + head(esc(e.titulo))
+    + twins(e).map(t => `<div class="card" style="--c:var(--warn)"><div class="grow sub">${esc(t)}</div></div>`).join("")
+    + facts([row("tipo"), row("estado"), row("lugar"), row("usuario"), row("marca"), row("serie"), row("ip"),
+        ["Garantía", e.garantia && (e.garantia < today() ? "Venció el " : "Hasta el ") + niceDate(e.garantia)]])
+    + (e.detalle ? `<div class="facts note" style="padding:12px 14px">${esc(e.detalle)}</div>` : "")
+    + `<div class="row" style="justify-content:flex-start"><button class="btn" data-act="caseFor" data-id="${e.id}">+ Caso</button><button class="btn alt" data-act="edit" data-list="equipos" data-id="${e.id}">Editar</button><button class="btn alt" data-act="upkeep" data-id="${e.id}">Programar mantención</button>${web}</div>`
+    + head(cases.length ? `Historial: ${cases.length} ${cases.length === 1 ? "caso" : "casos"}${open ? `, ${open} sin resolver` : ""}` : "Historial") + (cases.map(CARDS.casos).join("") || empty("Sin casos en este equipo."))
+    + (e.meshInfo ? `<details><summary>Datos de MeshCentral${e.meshFecha ? " (" + niceDate(e.meshFecha) + ")" : ""}</summary>${facts(infoRows(e.meshInfo))}</details>` : "");
+}
+
+/* Informe del mes elegido. */
+let month = today().slice(0, 7);
+const monthName = m => new Date(m + "-15T12:00").toLocaleDateString("es", { month:"long", year:"numeric" });
+const moveMonth = (m, n) => { const d = new Date(m + "-15T12:00"); d.setMonth(d.getMonth() + n); return iso(d).slice(0, 7); };
+const kindOf = c => c.categoria || (Number(c.cada) > 0 ? "Mantenciones" : KINDS.find(k => k[1].test(plain(c.titulo)))[0]);
+/* Cuenta cuántas veces aparece cada valor, de más a menos, sin distinguir mayúsculas ni tildes. */
+function tally(rows, value) {
+  const found = new Map();
+  for (const x of rows) {
+    const name = String(value(x) || "").trim(), key = plain(name);
+    if (key) found.set(key, [found.get(key)?.[0] || name, (found.get(key)?.[1] || 0) + 1]);
+  }
+  return [...found.values()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
+}
+function monthStats(m) {
+  const end = m + "-31", within = date => String(date ?? "").startsWith(m);
+  const isNew = data.casos.filter(c => within(c.fecha));
+  const solved = data.casos.filter(c => c.estado === "Resuelto" && within(solvedDate(c)));
+  /* Pendientes al terminar el mes (o hoy, si es el mes actual), sin contar lo programado para después. */
+  const started = c => c.fecha ? c.fecha <= end : !!c.para && c.para <= end;
+  const left = data.casos.filter(c => started(c) && !(c.para > end) && (c.estado !== "Resuelto" || solvedDate(c) > end));
+  const days = solved.filter(c => isDate(c.fecha) && isDate(c.resuelto)).map(c => Math.max(0, Math.round((new Date(c.resuelto + "T12:00") - new Date(c.fecha + "T12:00")) / 864e5)));
+  const all = [...new Set([...isNew, ...solved])];
+  return { isNew, solved, left, sameDay: days.filter(n => !n).length, average: days.length ? days.reduce((t, n) => t + n, 0) / days.length : null,
+    groups: [["Por tipo de problema", tally(all, kindOf)], ["Por lugar", tally(all, c => c.lugar)], ["Equipos con más casos", tally(all, c => find("equipos", c.equipo)?.titulo)]]
+      .map(([name, rows]) => [name, rows.slice(0, 10)]).filter(g => g[1].length) };
+}
+const averageText = s => s.average === null ? "" : s.average < .05 ? "el mismo día" : s.average.toLocaleString("es", { maximumFractionDigits:1 }) + " días";
 function monthReport() {
-  const month = today().slice(0, 7);
-  const cases = data.casos.filter(c => String(c.fecha).startsWith(month) || String(c.resuelto ?? "").startsWith(month));
-  const solved = cases.filter(c => c.estado === "Resuelto");
-  return [`Informe de soporte ${month}`, `Casos registrados: ${cases.length}`, `Resueltos: ${solved.length}`, `Sin resolver: ${cases.length - solved.length}`, "",
-    ...cases.map(c => `- [${c.estado}] ${niceDate(c.fecha)} ${c.titulo}${c.lugar ? " (" + c.lugar + ")" : ""}${c.solucion ? ": " + c.solucion : ""}`)].join("\n");
+  const s = monthStats(month);
+  return [`Informe de soporte: ${monthName(month)}`, "", `Casos nuevos: ${s.isNew.length}`, `Resueltos: ${s.solved.length}${s.sameDay ? ` (${s.sameDay} el mismo día)` : ""}`,
+    ...(s.average === null ? [] : [`Tiempo promedio de solución: ${averageText(s)}`]), `Pendientes: ${s.left.length}`,
+    ...s.groups.flatMap(([name, rows]) => ["", name + ":", ...rows.map(([v, n]) => `- ${v}: ${n}`)]), ...monthCases(s)].join("\n");
+}
+function monthCases(s) {
+  const where = c => c.lugar ? ` (${c.lugar})` : "";
+  return [...(s.solved.length ? ["", "Resueltos:"] : []), ...[...s.solved].sort((a, b) => solvedDate(a).localeCompare(solvedDate(b))).map(c => `- ${niceDate(solvedDate(c))} ${c.titulo}${where(c)}${c.solucion ? ": " + c.solucion : ""}`),
+    ...(s.left.length ? ["", "Pendientes:"] : []), ...s.left.map(c => `- ${c.titulo}${where(c)}: ${String(c.estado).toLowerCase()}`)];
+}
+function reportView() {
+  const s = monthStats(month);
+  return `<h2 class="paper">Informe de soporte${data.title ? ": " + esc(data.title) : ""}</h2><h2><button class="btn alt" data-act="month" data-id="-1" aria-label="Mes anterior">‹</button><span>${esc(monthName(month))}</span><button class="btn alt" data-act="month" data-id="1" aria-label="Mes siguiente" ${month >= today().slice(0, 7) ? "disabled style=visibility:hidden" : ""}>›</button></h2>`
+    + facts([["Casos nuevos", String(s.isNew.length)], ["Resueltos", s.solved.length + (s.sameDay ? ` (${s.sameDay} el mismo día)` : "")], ["Tiempo promedio de solución", averageText(s)], ["Pendientes", String(s.left.length)]])
+    + s.groups.map(([name, rows]) => head(name) + facts(rows.map(([v, n]) => [v, String(n)]))).join("") + `<div class="paper">${esc(monthCases(s).join("\n"))}</div>`
+    + `<div class="row" style="justify-content:flex-start"><button class="btn" data-act="report">Copiar informe completo</button>${window.Android ? "" : `<button class="btn alt" data-act="print">Imprimir o PDF</button>`}</div>`;
+}
+
+function homeBody() {
+  const cases = nowCases(), later = laterCases(), bad = badEquipment();
+  const soon = data.equipos.filter(e => e.estado !== "De baja" && e.garantia && e.garantia >= today() && e.garantia <= addDays(today(), 60));
+  const old = !data.lastBackup || data.lastBackup < addDays(today(), -14);
+  const trouble = syncTrouble();
+  const total = LISTS.reduce((t, l) => t + data[l].length, 0);
+  return (data.pc ? `<div class="menu" style="margin-bottom:10px"><button data-act="goPc">Mi PC: encender, suspender o apagar<span>›</span></button></div>` : "") + `<div class="tiles">${[["casos",cases.length,"Por hacer","tab"],["casos",later.length,"Programados","later"],["equipos",bad.length,"Equipos con problema","tab"]]
+      .map(([id, n, t, act]) => `<button data-act="${act}" data-id="${id}"><b>${n}</b>${t}</button>`).join("")}</div>
+    <div class="row" style="justify-content:stretch"><button class="btn" style="flex:1" data-act="new" data-list="casos">+ Caso</button><button class="btn alt" style="flex:1" data-act="new" data-list="notas">+ Nota</button></div>`
+    + (trouble ? `<div class="card" style="--c:var(--bad);margin-top:12px"><div class="grow sub">${esc(trouble)}</div><button class="btn alt" data-act="goSync">Ver</button></div>` : "")
+    + (stored(COPIES.damaged) ? `<div class="card" style="--c:var(--bad);margin-top:12px"><div class="grow sub">Lo guardado en este aparato estaba dañado y se apartó una copia. ${sync ? "Tus datos vuelven desde GitHub al sincronizar." : "Restaura tu último respaldo."}</div><button class="btn alt" data-act="goBackup">Ver</button></div>` : "")
+    + (total && old ? `<div class="card" style="--c:var(--warn);margin-top:12px"><div class="grow sub">Hace tiempo que no guardas un respaldo.</div><button class="btn alt" data-act="export">Respaldar</button></div>` : "")
+    + head("Por hacer") + (cases.slice(0, 8).map(CARDS.casos).join("") || empty("No hay casos por hacer."))
+    + (soon.length ? head("Garantías por vencer") + soon.map(CARDS.equipos).join("") : "");
 }
 
 const views = {
-  home() {
-    const cases = nowCases(), later = laterCases(), bad = badEquipment();
-    const soon = data.equipos.filter(e => e.garantia && e.garantia >= today() && e.garantia <= addDays(today(), 60));
-    const old = !data.lastBackup || data.lastBackup < addDays(today(), -14);
-    const total = LISTS.reduce((t, l) => t + data[l].length, 0);
-    return (data.pc ? `<div class="menu" style="margin-bottom:10px"><button data-act="goPc">Mi PC: encender, suspender o apagar<span>›</span></button></div>` : "") + `<div class="tiles">${[["casos",cases.length,"Por hacer","tab"],["casos",later.length,"Programados","later"],["equipos",bad.length,"Equipos con problema","tab"]]
-        .map(([id, n, t, act]) => `<button data-act="${act}" data-id="${id}"><b>${n}</b>${t}</button>`).join("")}</div>
-      <div class="row" style="justify-content:stretch"><button class="btn" style="flex:1" data-act="new" data-list="casos">+ Caso</button><button class="btn alt" style="flex:1" data-act="new" data-list="notas">+ Nota</button></div>`
-      + (total && old ? `<div class="card" style="--c:var(--warn);margin-top:12px"><div class="grow sub">Hace tiempo que no guardas un respaldo.</div><button class="btn alt" data-act="export">Respaldar</button></div>` : "")
-      + head("Por hacer") + (cases.slice(0, 8).map(CARDS.casos).join("") || empty("No hay casos por hacer."))
-      + (soon.length ? head("Garantías por vencer") + soon.map(CARDS.equipos).join("") : "");
-  },
-  casos: listView, equipos: listView, notas: listView,
+  home: () => `<input type="search" id="search" placeholder="Buscar en todo" value="${esc(query)}" aria-label="Buscar en todo"><div id="results">${results()}</div>`,
+  casos: listView, notas: listView,
+  equipos() { const e = page && find("equipos", page); if (!e) page = ""; return e ? equipmentView(e) : listView(); },
   more() {
-    const back = `<button class="link" data-act="page" data-id="">‹ Más</button>`;
+    const back = `<button class="link noprint" data-act="page" data-id="">‹ Más</button>`;
     if (page === "contactos") return back + head("Contactos", "contactos") + (sorted("contactos").map(CARDS.contactos).join("") || empty("Sin contactos."));
     if (page === "documentos") return back + head("Documentos", "documentos")
       + `<p class="sub">Sube el archivo a Google Drive u OneDrive, copia su enlace y pégalo aquí. Se edita allá, al mismo tiempo desde el PC y el celular.</p>`
@@ -300,14 +444,16 @@ const views = {
       + (sync ? `<p class="sub">Conectado a ${esc(sync.repo)}. <span id="syncState">${esc(syncState)}</span></p>
           <div class="row" style="justify-content:flex-start"><button class="btn" data-act="syncNow">Sincronizar ahora</button><button class="btn alt" data-act="syncOff">Desconectar</button></div>`
         : `<p class="sub">Conecta este aparato para ver los mismos datos en el PC y en el celular.</p><button class="btn" data-act="syncOn">Conectar</button>`);
-    if (page === "informes") return back + head("Informes")
-      + `<div class="menu"><button data-act="report">Informe del mes<span>Texto</span></button>
-        <button data-act="csv" data-id="casos">Casos<span>Excel</span></button><button data-act="csv" data-id="equipos">Inventario<span>Excel</span></button></div>`;
+    if (page === "informes") return back + reportView()
+      + `<div class="noprint">${head("Pasar a Excel")}<div class="menu"><button data-act="csv" data-id="casos">Casos<span>CSV</span></button><button data-act="csv" data-id="equipos">Inventario<span>CSV</span></button><button data-act="csv" data-id="contactos">Contactos<span>CSV</span></button></div>
+        ${head("Traer una lista")}<div class="menu"><button data-act="importList" data-id="equipos">Importar inventario<span>Excel o MeshCentral</span></button><button data-act="importList" data-id="contactos">Importar contactos<span>Excel</span></button></div></div>`;
+    const undo = page === "respaldo" && undoCopy();
     if (page === "respaldo") return back + head("Respaldo")
       + `<p class="sub">Los datos se guardan en este aparato. Último respaldo: ${data.lastBackup ? niceDate(data.lastBackup) : "nunca"}.</p>
         <div class="menu"><button data-act="export">Guardar respaldo<span>${sync ? "En GitHub" : "En este aparato"}</span></button>
         <button data-act="cloudList">Restaurar desde GitHub</button><button data-act="copy">Copiar como texto</button>
-        <button data-act="import">Restaurar o agregar archivo</button><button data-act="paste">Pegar respaldo</button><button data-act="wipe" style="color:var(--bad)">Borrar todo</button></div>`;
+        <button data-act="import">Restaurar o agregar archivo</button><button data-act="paste">Pegar respaldo</button>${undo ? `<button data-act="undo">Deshacer: ${esc(undo.what)}<span>${esc(new Date(undo.at).toLocaleString("es", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }))}</span></button>` : ""}
+        ${stored(COPIES.damaged) ? `<button data-act="damaged">Copiar los datos dañados</button><button data-act="dropDamaged">Quitar la copia dañada</button>` : ""}<button data-act="wipe" style="color:var(--bad)">Borrar todo</button></div>`;
     if (page === "pc") return back + head("Mi PC")
       + (data.pc ? pcCard() + `<p class="sub">Encender despierta el PC suspendido o lo prende si está apagado. Tarda un poco en aparecer como encendido.</p><button class="btn alt" data-act="pcSetup">Cambiar código</button>`
         : `<p class="sub">Pega el código de conexión que se creó en tu PC.</p><button class="btn" data-act="pcSetup">Poner código</button>`);
@@ -336,8 +482,8 @@ function applyTheme() {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(color(data.accent).slice(i, i + 2), 16));
   const ink = r * .299 + g * .587 + b * .114 > 160 ? "#111" : "#fff";
   $("header").style.color = ink;
+  root.style.setProperty("--ink", ink);
   window.Android?.bar?.(color(data.accent));
-  for (const el of document.querySelectorAll(".btn:not(.alt):not(.del)")) el.style.color = ink;
 }
 
 function render() {
@@ -347,18 +493,36 @@ function render() {
   $("#title").textContent = data.title || "Bitácora TI";
   $("#subtitle").textContent = storageOk ? new Date().toLocaleDateString("es", { weekday:"long", day:"numeric", month:"long" })
     : "⚠️ No se puede guardar en este navegador";
+  if (!saveOk) $("#subtitle").textContent = "⚠️ Memoria llena: lo último no se guardó en este aparato";
+  drawnOn = today();
+  /* En la app instalada en el PC, el ícono muestra lo que vence hoy o está atrasado. */
+  const due = openCases().filter(c => c.para && c.para <= today()).length;
+  (due ? navigator.setAppBadge?.(due) : navigator.clearAppBadge?.())?.catch(() => {});
   applyTheme();
 }
 
 /* ---------- Sincronización cifrada con un repositorio privado de GitHub ---------- */
 const SYNC_KEY = "bitacora-ti-sync";
-let sync = null, syncState = "", busy = false, again = false, timer = 0;
-try { sync = JSON.parse(localStorage.getItem(SYNC_KEY)); } catch (e) {}
+let sync = null, syncState = "", busy = false, again = false, timer = 0, syncTag = "", syncPrint = "", syncFails = 0, lastSync = 0;
+try { sync = JSON.parse(localStorage.getItem(SYNC_KEY)); lastSync = Number(localStorage.getItem(SYNC_KEY + "-ok")) || Date.now(); } catch (e) {}
+/* Aviso para la pantalla de inicio: un código vencido dejaría de sincronizar sin que se note. */
+function syncTrouble() {
+  if (!sync) return "";
+  if (syncFails > 2) return "No se está sincronizando: " + syncState;
+  return Date.now() - lastSync > 3 * 864e5 ? "Sin sincronizar desde el " + niceDate(iso(new Date(lastSync))) + "." : "";
+}
 
 const b64 = bytes => { let s = ""; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
 const unb64 = text => Uint8Array.from(atob(text.replace(/\s/g, "")), c => c.charCodeAt(0));
 
-async function makeKey(pass, salt) {
+/* Calcular la llave es lento a propósito: se recuerda la última para no gastar batería en cada consulta. */
+let keyId = "", keyReady = null;
+function makeKey(pass, salt) {
+  const id = b64(salt) + pass;
+  if (id !== keyId || !keyReady) { keyId = id; keyReady = deriveKey(pass, salt).catch(e => { keyReady = null; throw e; }); }
+  return keyReady;
+}
+async function deriveKey(pass, salt) {
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey({ name:"PBKDF2", salt, iterations:310000, hash:"SHA-256" }, base, { name:"AES-GCM", length:256 }, false, ["encrypt","decrypt"]);
 }
@@ -375,6 +539,9 @@ async function unseal(text, pass) {
   } catch (e) { throw new Error("La clave de cifrado no coincide."); }
 }
 
+/* Si dos copias tienen la misma marca, todos los aparatos eligen la misma: así no se pisan sin fin. */
+const flat = x => JSON.stringify(Object.entries(x).sort());
+const newer = (x, y) => modOf(x) > modOf(y) || (modOf(x) === modOf(y) && flat(x) > flat(y));
 /* Une dos copias: gana el cambio más nuevo y los borrados se respetan. */
 function merge(a, b) {
   const borrados = { ...a.borrados };
@@ -382,32 +549,34 @@ function merge(a, b) {
   const out = { borrados };
   const pc = (b.pc?.mod || 0) > (a.pc?.mod || 0) ? b.pc : a.pc;
   if (pc) out.pc = pc;
-  for (const list of LISTS) {
-    const byId = new Map(a[list].map(x => [x.id, x]));
-    for (const x of b[list]) {
+  for (const list of new Set([...listsOf(a), ...listsOf(b)])) {
+    const byId = new Map((a[list] || []).map(x => [x.id, x]));
+    for (const x of b[list] || []) {
       const mine = byId.get(x.id);
-      if (!mine || Number(x.mod || 0) > Number(mine.mod || 0)) byId.set(x.id, x);
+      if (!mine || newer(x, mine)) byId.set(x.id, x);
     }
-    out[list] = [...byId.values()].filter(x => !(x.id in borrados) || Number(x.mod || 0) > borrados[x.id]);
+    out[list] = [...byId.values()].filter(x => !Object.hasOwn(borrados, x.id) || modOf(x) > borrados[x.id]);
   }
   return out;
 }
 /* Forma estable para saber si dos copias son iguales. */
 const print = d => JSON.stringify([d.pc?.k || "", Object.entries(d.borrados).sort(),
-  LISTS.map(l => [...d[l]].sort((a, b) => a.id.localeCompare(b.id)).map(x => Object.entries(x).sort()))]);
+  listsOf(d).filter(l => d[l].length).sort().map(l => [l, ...d[l].map(flat).sort()])]);
 
-async function github(path, options = {}) {
+async function github(path, options = {}, tag = "") {
   const res = await fetch("https://api.github.com/repos/" + sync.repo + path, { cache:"no-store", ...options,
-    headers: { Accept:"application/vnd.github+json", Authorization:"Bearer " + sync.token } });
+    headers: { Accept:"application/vnd.github+json", Authorization:"Bearer " + sync.token, ...(tag && { "If-None-Match": tag }) } });
   if (res.status === 401) throw new Error("El código de acceso no es válido o venció.");
   if (res.status === 403) throw new Error("El código no tiene permiso para escribir, o hubo demasiados intentos.");
   return res;
 }
 
 async function syncOnce() {
-  const file = "/contents/datos.json";
+  const file = "/contents/datos.json", mine = sync;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await github(file);
+    /* Si aquí no cambió nada se pregunta solo si hay algo nuevo: GitHub responde 304 y no se descarga. */
+    const res = await github(file, {}, syncTag && syncPrint === print(data) ? syncTag : "");
+    if (res.status === 304) return true;
     let remote = null, sha, salt = crypto.getRandomValues(new Uint8Array(16));
     if (res.ok) {
       const meta = await res.json();
@@ -420,15 +589,19 @@ async function syncOnce() {
     } else if (res.status !== 404) throw new Error("GitHub respondió " + res.status + ".");
     else if (!(await github("")).ok) throw new Error("No se encuentra el repositorio o el código no tiene acceso.");
 
-    /* Con un formulario abierto no se cambian los datos: se intenta después. */
-    if (dlg.open || !sync) return false;
+    if (sync !== mine) return false; /* se desconectó o cambió mientras tanto */
     const merged = remote ? merge(data, remote) : merge(data, blank());
     const changed = print(merged) !== print(data);
     Object.assign(data, merged);
     if (changed) { persist(); refresh(); }
-    if (remote && print(merged) === print(remote)) return true;
+    syncTag = "";
+    if (remote && print(merged) === print(remote)) {
+      syncTag = res.headers.get("etag") || ""; syncPrint = print(merged);
+      return true;
+    }
 
-    const body = { message:"sincronizar", content: btoa(await seal(merged, sync.pass, salt)), sha };
+    const body = { message:"sincronizar", content: btoa(await seal(merged, mine.pass, salt)), sha };
+    if (sync !== mine) return false;
     const put = await github(file, { method:"PUT", body: JSON.stringify(body) });
     if (put.ok) return true;
     if (put.status !== 409 && put.status !== 422) throw new Error(put.status === 404 ? "El código no tiene permiso para escribir." : "No se pudo subir (" + put.status + ").");
@@ -465,16 +638,21 @@ async function syncNow() {
   if (busy) { again = true; return; }
   busy = true;
   setState("Sincronizando…");
+  const before = syncTrouble();
   try {
     const done = await syncOnce();
+    if (done) { syncFails = 0; lastSync = Date.now(); try { localStorage.setItem(SYNC_KEY + "-ok", lastSync); } catch (e) {} }
     /* Además, un respaldo automático por semana. */
     if (done && data.casos.length + data.notas.length + data.equipos.length && (!data.lastBackup || data.lastBackup <= addDays(today(), -7))) await backupToGithub().catch(() => {});
     if (done) setState("Sincronizado " + new Date().toLocaleTimeString("es", { hour:"2-digit", minute:"2-digit" }));
-    else { setState("Pendiente"); scheduleSync(); }
+    else { setState(""); scheduleSync(); }
   } catch (e) {
-    setState(e instanceof TypeError ? "Sin conexión. Se subirá cuando vuelva." : e.message);
+    const offline = e instanceof TypeError;
+    if (!offline) syncFails++;
+    setState(offline ? "Sin conexión. Se subirá cuando vuelva." : e.message);
   }
   busy = false;
+  if (syncTrouble() !== before) refresh();
   if (again) { again = false; scheduleSync(); }
 }
 function scheduleSync() { if (!sync) return; clearTimeout(timer); timer = setTimeout(syncNow, 3000); }
@@ -485,13 +663,13 @@ function connect(v) {
     setTimeout(() => ask("No se conectó", "<p>Revisa el repositorio, pega el código y usa una clave de 8 letras o más.</p>", ""));
     return;
   }
-  sync = next;
+  sync = next; syncTag = ""; syncFails = 0; lastSync = Date.now();
   try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {}
   setTimeout(syncNow);
 }
 function disconnect() {
-  sync = null; syncState = ""; clearTimeout(timer);
-  try { localStorage.removeItem(SYNC_KEY); } catch (e) {}
+  sync = null; syncState = syncTag = ""; syncFails = 0; clearTimeout(timer);
+  try { localStorage.removeItem(SYNC_KEY); localStorage.removeItem(SYNC_KEY + "-ok"); } catch (e) {}
 }
 
 /* ---------- Encender y suspender el PC de la casa ---------- */
@@ -600,23 +778,44 @@ function pcCard() {
 const dlg = $("#dlg");
 
 function field([key, label, type = "text", options], value) {
-  if (type === "equipo") { type = "select"; options = [["", "Ninguno"], ...sorted("equipos").map(e => [e.id, e.titulo])]; }
-  if (type === "select") return `<label>${label}<select name="${key}">${options.map(o => Array.isArray(o) ? o : [o, o])
-    .map(([v, t]) => `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  if (type === "equipo") { type = "select"; options = equipmentOptions(value); }
+  if (type === "select") {
+    const list = options.map(o => Array.isArray(o) ? o : [o, o]);
+    /* Un valor que ya no está en la lista se conserva: antes se cambiaba solo por el primero. */
+    if (value && !list.some(o => o[0] === value)) list.push([value, key === "equipo" ? "(equipo borrado)" : value]);
+    const finder = key === "equipo" && list.length > 12 ? `<input type="search" id="pick" placeholder="Escribe para encontrarlo" aria-label="Buscar equipo" style="margin-bottom:6px">` : "";
+    return `<label>${label}${finder}<select name="${key}">${optionTags(list, value)}</select></label>`;
+  }
   if (type === "textarea") return `<label>${label}<textarea name="${key}" rows="4">${esc(value)}</textarea></label>`;
-  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}"></label>`;
+  const known = KNOWN[key]?.() || [];
+  return `<label>${label}<input name="${key}" type="${type}" value="${esc(value)}"${known.length ? ` list="known-${key}"` : ""}>${known.length ? `<datalist id="known-${key}">${known.map(v => `<option value="${esc(v)}">`).join("")}</datalist>` : ""}</label>`;
 }
+const optionTags = (list, value) => list.map(([v, t]) => `<option value="${esc(v)}" ${v === value ? "selected" : ""}>${esc(t)}</option>`).join("");
+const equipmentOptions = value => [["", "Ninguno"], ...sorted("equipos").filter(e => e.estado !== "De baja" || e.id === value).map(e => [e.id, e.titulo + (e.lugar ? " · " + e.lugar : "")])];
+/* Lo ya escrito se ofrece al completar, para anotar siempre igual los lugares y las personas. */
+const names = (...sources) => tally(sources.flatMap(([list, key]) => data[list].map(x => x[key])), v => v).slice(0, 200).map(r => r[0]);
+const KNOWN = {
+  lugar: () => names(["casos","lugar"], ["equipos","lugar"]), quien: () => names(["casos","quien"], ["equipos","usuario"], ["contactos","titulo"]),
+  usuario: () => names(["equipos","usuario"], ["casos","quien"]), marca: () => names(["equipos","marca"]), cargo: () => names(["contactos","cargo"])
+};
 
-let dirty = false;
+let dirty = false, draft = null, askId = 0;
+const changesOf = (now, before) => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k]));
+const dropDraft = () => { try { localStorage.removeItem(COPIES.draft); } catch (e) {} };
 /* Si hay algo escrito sin guardar, pide confirmar antes de cerrar. */
 function close() {
   const button = $("#cancel");
-  if (!dirty || button.dataset.sure) return dlg.close();
+  if (!dirty || button.dataset.sure) { if (draft) dropDraft(); return dlg.close(); }
   button.dataset.sure = 1;
   button.textContent = "¿Descartar?";
   dlg.scrollTop = 0;
 }
 dlg.addEventListener("cancel", e => { e.preventDefault(); close(); });
+dlg.addEventListener("keydown", e => {
+  /* Un segundo Esc no descarta lo escrito: para eso hay que tocar el botón. */
+  if (e.key === "Escape") { e.preventDefault(); if (!$("#cancel").dataset.sure) close(); }
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); dlg.querySelector("[type=submit]")?.click(); }
+});
 dlg.addEventListener("input", e => { if (e.target.tagName === "TEXTAREA") grow(e.target); });
 /* El cuadro de texto crece junto con lo escrito. */
 function grow(t) {
@@ -627,71 +826,143 @@ function grow(t) {
   dlg.scrollTop = top;
 }
 
-function ask(title, body, ok, onOk, onDelete) {
-  dirty = false;
+/* memo: datos para guardar lo escrito como borrador, por si la app se cierra a medias. fill: borrador que se recupera.
+   Devuelve el número de esta ventana, para saber después si sigue siendo la que se ve. */
+function ask(title, body, ok, onOk, { onDelete, memo, fill } = {}) {
+  dirty = false; draft = memo || null;
   dlg.innerHTML = `<form novalidate><div class="bar"><button type="button" class="btn alt" id="cancel">Cerrar</button><h2>${title}</h2>${ok ? `<button type="submit" class="btn">${ok}</button>` : ""}</div>
     <p class="sub" style="color:var(--bad)" id="err"></p>${body}
     ${onDelete ? `<div class="row"><button type="button" class="btn del" id="del">Borrar</button></div>` : ""}</form>`;
-  const form = dlg.querySelector("form");
+  const form = dlg.querySelector("form"), values = () => Object.fromEntries(new FormData(form)), initial = values();
+  if (fill && Object.keys(fill).length) {
+    for (const [k, v] of Object.entries(fill)) if (form.elements[k]) form.elements[k].value = v;
+    dirty = true;
+    $("#err").textContent = "Recuperado: esto quedó escrito sin guardar.";
+  }
   const submit = e => {
     e.preventDefault();
-    const error = onOk && onOk(Object.fromEntries(new FormData(form)));
+    const error = onOk && onOk(values(), initial);
     if (error) { $("#err").textContent = error; dlg.scrollTop = 0; return; }
     dlg.close(); save(); render();
+    if (memo && storageOk && saveOk) dropDraft();
   };
   form.onsubmit = submit;
   /* Algunos visores bloquean el envío de formularios: se usa también el clic. */
   const okButton = form.querySelector("[type=submit]");
   if (okButton) okButton.onclick = submit;
   $("#cancel").onclick = close;
-  form.oninput = () => { dirty = true; };
+  form.oninput = e => {
+    dirty = true;
+    if (e.target.id === "pick") pickEquipment(e.target.value, form.elements.equipo);
+    if (memo?.list === "casos") caseHints(form, memo, e.target.name || e.target.id);
+    if (memo) try { localStorage.setItem(COPIES.draft, JSON.stringify({ ...memo, changes: changesOf(values(), initial) })); } catch (x) {}
+  };
   if (onDelete) $("#del").onclick = e => {
-    if (e.target.dataset.sure) { onDelete(); dlg.close(); save(); render(); }
+    if (e.target.dataset.sure) { onDelete(); dropDraft(); dlg.close(); save(); render(); }
     else { e.target.dataset.sure = 1; e.target.textContent = "¿Seguro? Toca otra vez"; }
   };
   if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
   applyTheme();
   dlg.querySelectorAll?.("textarea").forEach(grow);
+  if (memo?.list === "casos") caseHints(form, memo, "");
+  return ++askId;
+}
+const stillOpen = id => dlg.open && askId === id;
+
+/* Con muchos equipos: deja en la lista solo los que coinciden y, si queda uno, lo elige. */
+function pickEquipment(text, select) {
+  const words = plain(text).split(/\s+/).filter(Boolean), all = equipmentOptions(select.value);
+  const some = all.slice(1).filter(([id, label]) => { const t = plain(label) + " " + haystack("equipos", find("equipos", id)); return words.every(w => t.includes(w)); });
+  const value = words.length && some.length === 1 ? some[0][0] : some.some(o => o[0] === select.value) ? select.value : "";
+  select.innerHTML = optionTags([["", words.length ? `Elige entre ${some.length}` : "Ninguno"], ...some], value);
 }
 
-function edit(list, item, preset = {}) {
-  const { one, fields } = SCHEMA[list];
-  const isNew = !item;
+/* Casos ya resueltos que se parecen: comparten palabras importantes o el equipo. */
+const STOP = new Set("con del los las una uno para por que sin box esta este muy mas hay".split(" "));
+const wordsOf = t => plain(t).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !STOP.has(w));
+function similar(title, equipo, except) {
+  const words = [...new Set(wordsOf(title))], seen = new Set();
+  if (!words.length) return [];
+  return solvedCases().filter(c => c.id !== except && String(c.solucion ?? "").trim()).map(c => {
+    const other = wordsOf(c.titulo), shared = words.filter(w => other.some(o => o === w || (w.length > 4 && o.length > 4 && o.slice(0, 5) === w.slice(0, 5)))).length / words.length;
+    return { c, score: shared >= .5 ? shared + (equipo && c.equipo === equipo ? .5 : 0) : 0 };
+  }).filter(x => x.score && !seen.has(plain(x.c.solucion).trim()) && seen.add(plain(x.c.solucion).trim())).sort((a, b) => b.score - a.score).slice(0, 3).map(x => x.c);
+}
+function caseHints(form, memo, changed) {
+  const { titulo, equipo, lugar } = form.elements, box = $("#hint");
+  /* El lugar del equipo se copia al caso si está vacío. */
+  if ((changed === "equipo" || changed === "pick") && equipo?.value && !lugar.value.trim()) lugar.value = find("equipos", equipo.value)?.lugar || "";
+  if (!box || !titulo) return;
+  const found = form.elements.estado?.value === "Resuelto" ? [] : similar(titulo.value, equipo?.value, memo.id);
+  box.innerHTML = found.length ? `<div class="hint"><b>Antes se resolvió así:</b>${found.map(c => `\n• ${esc(c.solucion)} (${join(niceDate(solvedDate(c)), c.titulo)})`).join("")}</div>` : "";
+}
+/* Títulos para tocar en vez de escribir: los que más se repiten y algunos comunes. */
+const COMMON = ["No imprime","Sin internet","PC lento","No enciende","Olvidó su clave","Instalar programa"];
+function frequentTitles() {
+  const since = addDays(today(), -365), used = tally(data.casos.filter(c => !c.origen && (c.fecha || solvedDate(c)) >= since), c => c.titulo).filter(r => r[1] > 1).map(r => r[0]);
+  return `<div class="chips">${tally([...used.slice(0, 8), ...COMMON], v => v).map(r => r[0]).sort((a, b) => used.includes(b) - used.includes(a)).slice(0, 10).map(t => `<button type="button" data-act="fillTitle" data-id="${esc(t)}">${esc(t)}</button>`).join("")}</div>`;
+}
+
+function edit(list, item, preset = {}, old) {
+  const { one, fields } = SCHEMA[list], isNew = !item, id = item?.id || old?.id || uid(), isCase = list === "casos";
   const start = item || { fecha: today(), prioridad:"Media", estado: list === "equipos" ? "Operativo" : "Abierto", cada:"0", ...preset };
-  let history = "";
-  if (!isNew && list === "equipos") {
-    const cases = data.casos.filter(c => c.equipo === item.id);
-    history = `<h2>Historial de fallas<button type="button" class="btn alt" data-act="caseFor" data-id="${item.id}">+ Caso</button></h2>`
-      + (cases.map(CARDS.casos).join("") || empty("Sin casos en este equipo."))
-      + (cases.length ? `<p class="sub">Tiene historial, por eso no se borra. Si ya no se usa, cambia su estado a "De baja".</p>` : "");
-  }
-  ask((isNew ? "Agregar " : "Editar ") + one, fields.map(f => field(f, start[f[0]] ?? "")).join("") + history, "Guardar",
-    values => {
+  /* Lo que casi nunca se toca queda plegado. */
+  const extra = !isCase ? [] : ["categoria","cada","fecha","resuelto", ...(isNew ? ["estado","solucion"] : [])];
+  const draw = f => field(f, start[f[0]] ?? "") + (f[0] === "titulo" && isCase ? (isNew && !preset.titulo ? frequentTitles() : "") + `<div id="hint"></div>` : "")
+    + (f[0] === "detalle" && isCase && !isNew ? `<button type="button" class="btn alt" data-act="stampNote">+ Anotar avance con fecha</button>` : "");
+  const hasCases = !isNew && list === "equipos" && data.casos.some(c => c.equipo === id);
+  ask((isNew ? "Agregar " : "Editar ") + one, fields.filter(f => !extra.includes(f[0])).map(draw).join("")
+      + (isCase ? `<details ${Number(preset.cada) > 0 ? "open" : ""}><summary>Más opciones</summary>${fields.filter(f => extra.includes(f[0])).map(draw).join("")}</details>` : "")
+      + (isCase && !isNew ? `<div class="row" style="justify-content:flex-start"><button type="button" class="btn alt" data-act="duplicate" data-id="${id}">Duplicar</button><button type="button" class="btn alt" data-act="copyCase" data-id="${id}">Copiar texto</button></div>` : "")
+      + (hasCases ? `<p class="sub">Tiene historial, por eso no se borra. Si ya no se usa, cambia su estado a "De baja".</p>` : ""), "Guardar",
+    (values, initial) => {
       values.titulo = values.titulo.trim();
       if (!values.titulo) return "Falta completar el primer campo.";
-      if (list === "casos") { values.resueltoEn = item?.resueltoEn || ""; closeDate(values); }
-      const was = item?.estado;
-      const saved = isNew ? { ...preset, ...values, id: uid(), mod: stamp() } : Object.assign(item, values, { mod: stamp(item) });
-      if (isNew) data[list].push(saved);
-      if (list === "casos" && (was === "Resuelto") !== (saved.estado === "Resuelto")) followUp(saved);
+      /* Se busca de nuevo: mientras se escribía pudo cambiar desde otro aparato u otra pestaña.
+         Solo se escriben los campos tocados, para no pisar lo que cambió allá. */
+      const now = find(list, id), diff = now ? changesOf(values, initial) : values;
+      if (now && !Object.keys(diff).length) return;
+      const was = now?.estado, every = now?.cada, saved = now || { ...item, ...preset, id };
+      Object.assign(saved, diff, { mod: stamp(saved) });
+      if (!now) data[list].push(saved);
+      if (!isCase) return;
+      closeDate(saved);
+      const done = saved.estado === "Resuelto";
+      if ((was === "Resuelto") !== done || (done && every !== saved.cada)) followUp(saved);
     },
-    /* Un equipo con casos no se borra, para no perder su historial. */
-    isNew || (list === "equipos" && data.casos.some(c => c.equipo === item.id)) ? null : () => { forget(item.id); data[list] = data[list].filter(x => x !== item); });
+    { memo: { act:"edit", list, id, isNew, preset }, fill: old?.changes,
+      /* Un equipo con casos no se borra, para no perder su historial. */
+      onDelete: isNew || hasCases ? null : () => { forget(id); data[list] = data[list].filter(x => x.id !== id); } });
 }
 
-function solve(id) {
+function solve(id, old) {
   const c = find("casos", id);
-  ask("Caso listo", `<p><b>${esc(c.titulo)}</b></p>` + field(["solucion","¿Cómo se resolvió? (opcional)","textarea"], c.solucion ?? ""), "Marcar listo", v => {
+  if (!c) return;
+  const known = similar(c.titulo, c.equipo, id);
+  ask("Caso listo", `<p><b>${esc(c.titulo)}</b></p>` + field(["solucion","¿Cómo se resolvió? (opcional)","textarea"], c.solucion ?? "")
+    + (known.length ? `<p class="sub">O toca lo que sirvió antes:</p>${known.map(k => `<button type="button" class="card" data-act="useSolution" data-id="${k.id}"><div class="grow">${esc(k.solucion)}<div class="sub">${join(k.titulo, niceDate(solvedDate(k)))}</div></div></button>`).join("")}` : ""), "Marcar listo", v => {
     const now = find("casos", id);
     if (!now) return "Este caso ya no existe.";
     Object.assign(now, { solucion: v.solucion.trim(), estado:"Resuelto", resuelto:"", resueltoEn:"", mod: stamp(now) });
     closeDate(now);
     followUp(now);
-  });
+  }, { memo: { act:"solve", id }, fill: old?.changes });
+}
+/* Al abrir la app, vuelve a mostrar lo que quedó escrito sin guardar. */
+function recoverDraft() {
+  let d = null;
+  try { d = JSON.parse(stored(COPIES.draft)); } catch (e) {}
+  if (!d?.changes || !Object.keys(d.changes).length || !/^[a-z0-9]+$/i.test(d.id)) return;
+  if (d.act === "solve" && find("casos", d.id)) return solve(d.id, d);
+  if (d.act !== "edit" || !SCHEMA[d.list]) return;
+  const item = find(d.list, d.id);
+  if (d.isNew && item) return dropDraft(); /* ya se guardó desde otra pestaña */
+  edit(d.list, item, d.preset || {}, d);
 }
 function reopen(id) {
   const c = find("casos", id);
+  if (!c) return;
   Object.assign(c, { estado:"Abierto", mod: stamp(c) });
   closeDate(c);
   followUp(c);
@@ -707,15 +978,295 @@ function followUp(c) {
     return;
   }
   const every = Number(c.cada), id = c.id + "r";
-  if (every > 0 && !find("casos", id)) data.casos.push({ ...c, id, origen: c.id, estado:"Abierto", fecha:"", para: addDays(today(), every), resuelto:"", resueltoEn:"", solucion:"", mod: stamp() });
+  if (every > 0 && !find("casos", id)) data.casos.push({ ...c, id, origen: c.id, estado:"Abierto", fecha:"", para: nextDate(isDate(c.resuelto) ? c.resuelto : today(), every), resuelto:"", resueltoEn:"", solucion:"", mod: stamp(null, id) });
 }
 
 /* CSV con ; (Excel en español). Se protege contra fórmulas. */
 function csv(list) {
-  const fields = SCHEMA[list].fields;
-  const cell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-  return "﻿" + [fields.map(f => cell(f[1])).join(";"), ...sorted(list).map(x =>
-    fields.map(([k, , type, options]) => cell(type === "equipo" ? find("equipos", x[k])?.titulo : k === "cada" ? options.find(o => o[0] === x[k])?.[1] : x[k])).join(";"))].join("\r\n");
+  const cell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r\n＝＋－＠]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+  const cols = SCHEMA[list].fields.map(([k, label, type, options]) => [label, x => type === "equipo" ? find("equipos", x[k])?.titulo : k === "cada" ? options.find(o => o[0] === x[k])?.[1] : k === "categoria" && list === "casos" ? kindOf(x) : x[k]]);
+  if (list === "equipos" && data.equipos.some(e => e.meshInfo)) cols.push([MESH_LABEL, x => x.meshInfo]);
+  return "\ufeff" + [cols.map(c => cell(c[0])).join(";"), ...sorted(list).map(x => cols.map(c => cell(c[1](x))).join(";"))].join("\r\n");
+}
+
+/* ---------- Importar listas: Excel, CSV y MeshCentral ---------- */
+const MESH_LABEL = "Datos de MeshCentral";
+/* Lee un .xlsx sin librerías: es un ZIP con archivos XML. Devuelve las filas de la primera hoja visible. */
+async function xlsxRows(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), utf8 = new TextDecoder(), files = {};
+  let end = bytes.length - 22;
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw new Error("El archivo de Excel está dañado.");
+  for (let left = view.getUint16(end + 10, true), p = view.getUint32(end + 16, true); left > 0; left--) {
+    const size = view.getUint16(p + 28, true);
+    files[utf8.decode(bytes.subarray(p + 46, p + 46 + size))] = { packed: view.getUint16(p + 10, true), size: view.getUint32(p + 20, true), at: view.getUint32(p + 42, true) };
+    p += 46 + size + view.getUint16(p + 30, true) + view.getUint16(p + 32, true);
+  }
+  const read = async name => {
+    const f = files[name];
+    if (!f) return null;
+    const from = f.at + 30 + view.getUint16(f.at + 26, true) + view.getUint16(f.at + 28, true), raw = bytes.subarray(from, from + f.size);
+    const text = f.packed ? await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text() : utf8.decode(raw);
+    return new DOMParser().parseFromString(text, "application/xml");
+  };
+  const all = (node, name) => node ? [...node.getElementsByTagNameNS("*", name)] : [];
+  const book = await read("xl/workbook.xml"), sheet = all(book, "sheet").find(s => !s.getAttribute("state")?.match(/hidden/i));
+  if (!sheet) throw new Error("No se encontró una hoja en el archivo de Excel.");
+  const rel = sheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id") || sheet.getAttribute("r:id");
+  const target = all(await read("xl/_rels/workbook.xml.rels"), "Relationship").find(r => r.getAttribute("Id") === rel)?.getAttribute("Target") || "worksheets/sheet1.xml";
+  const page = await read(target.startsWith("/") ? target.slice(1) : "xl/" + target);
+  if (!page) throw new Error("No se pudo leer la hoja del archivo de Excel.");
+  const words = all(await read("xl/sharedStrings.xml"), "si").map(si => all(si, "t").filter(t => t.parentNode.localName !== "rPh").map(t => t.textContent).join(""));
+  /* Excel guarda las fechas como números: el formato de la celda dice cuáles lo son. */
+  const styles = await read("xl/styles.xml"), codes = new Map(all(styles, "numFmt").map(n => [n.getAttribute("numFmtId"), n.getAttribute("formatCode")]));
+  const dates = all(all(styles, "cellXfs")[0], "xf").map(x => { const n = x.getAttribute("numFmtId"); return (n >= 14 && n <= 17) || n === "22" || /[dy]/i.test((codes.get(n) || "").replace(/"[^"]*"|\[[^\]]*\]|\\./g, "")); });
+  /* Algunos libros (Mac) cuentan las fechas desde 1904. */
+  const shift = /^(1|true)$/.test(all(book, "workbookPr")[0]?.getAttribute("date1904") || "") ? 1462 : 0;
+  return all(page, "row").map(row => {
+    const out = [];
+    for (const c of all(row, "c")) {
+      const letters = (c.getAttribute("r") || "").match(/^[A-Z]+/)?.[0], at = letters ? [...letters].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0) - 1 : out.length;
+      const type = c.getAttribute("t"), v = all(c, "v")[0]?.textContent ?? "";
+      out[at] = type === "s" ? words[v] ?? "" : type === "inlineStr" ? all(c, "t").map(t => t.textContent).join("") : type === "e" ? "" : type === "b" ? (v === "1" ? "Sí" : "No")
+        : type !== "str" && dates[c.getAttribute("s")] && v ? serialDate(Number(v) + shift) : /^[\d.]+E[+-]?\d+$/i.test(v) && type !== "str" ? String(Number(v)) : v;
+    }
+    return Array.from(out, v => v ?? "");
+  }).filter(r => r.some(v => String(v).trim()));
+}
+const serialDate = n => new Date(Math.round((Number(n) - 25569) * 864e5)).toISOString().slice(0, 10);
+
+/* Separa un texto en filas y columnas: tabulador (pegado desde Excel), punto y coma o coma. */
+function tableRows(text) {
+  text = text.replace(/^\ufeff/, "");
+  const lines = text.split(/\r?\n/);
+  /* MeshCentral quita las comas de los valores, pero no siempre las comillas: se separa por comas sin más. */
+  if (/^"?id"?,"?name"?,/.test(lines[0])) return lines.filter(l => l.trim()).map(l => l.split(",").map(c => c.replace(/^"|"$/g, "")));
+  const told = lines[0].match(/^sep=(.)$/i);
+  if (told) text = text.slice(text.indexOf("\n") + 1);
+  const most = c => Math.max(...lines.slice(0, 10).map(l => l.split(c).length));
+  const sep = told ? told[1] : ["\t", ";", ","].sort((a, b) => most(b) - most(a))[0];
+  const rows = [[""]];
+  for (let i = 0, quoted = false; i < text.length; i++) {
+    const c = text[i], row = rows[rows.length - 1], last = row.length - 1;
+    if (quoted) { if (c !== '"') row[last] += c; else if (text[i + 1] === '"') { row[last] += c; i++; } else quoted = false; }
+    else if (c === '"' && !row[last]) quoted = true;
+    else if (c === sep) row.push("");
+    else if (c === "\n") rows.push([""]);
+    else if (c !== "\r") row[last] += c;
+  }
+  return rows.filter(r => r.some(v => v.trim()));
+}
+async function readFile(bytes) {
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) return { rows: await xlsxRows(bytes) };
+  if (bytes[0] === 0xd0 && bytes[1] === 0xcf) throw new Error("Es un Excel antiguo (.xls). Guárdalo como .xlsx o CSV.");
+  let text;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) text = new TextDecoder("utf-16le").decode(bytes);
+  /* Excel guarda los CSV con la codificación de Windows. */
+  else try { text = new TextDecoder("utf-8", { fatal:true }).decode(bytes); } catch (e) { text = new TextDecoder("windows-1252").decode(bytes); }
+  return readText(text);
+}
+function readText(text) {
+  if (/^\s*[[{]/.test(text.replace(/^\ufeff/, ""))) {
+    let json;
+    try { json = JSON.parse(text.replace(/^\ufeff/, "")); } catch (e) { throw new Error("El archivo JSON está incompleto o dañado."); }
+    if (json?.casos) throw new Error("Ese archivo es un respaldo. Úsalo en Más → Respaldo.");
+    if (!Array.isArray(json)) throw new Error("Ese archivo no es la lista de equipos de MeshCentral.");
+    return { json };
+  }
+  return { rows: tableRows(text) };
+}
+
+/* Qué columna del archivo va en cada campo. El orden importa: "Tipo de equipo" es tipo, no nombre. */
+const COLUMNS = {
+  equipos: [["ip",/\bip\b/],["serie",/serie|serial|activo fijo|inventario|etiqueta|codigo|service tag|asset/],["garantia",/garant|warranty/],["marca",/marca|modelo|fabricante|\bmodel\b|manufacturer/],
+    ["usuario",/usuario|\busa\b|responsable|funcionario|asignado|encargado/],["lugar",/ubicacion|lugar|\bbox\b|oficina|sector|unidad|servicio|departamento|dependencia|location/],
+    ["estado",/estado|status|condicion/],["tipo",/\btipo\b|categoria|\bclase\b/],["detalle",/observacion|detalle|\bnotas?\b|comentario|descripcion|caracteristica/],["titulo",/nombre|equipo|hostname|activo|\bname\b|\bpc\b/]],
+  contactos: [["correo",/correo|mail/],["fono",/fono|celular|anexo|movil|phone/],["cargo",/cargo|empresa|puesto|area|unidad|servicio|departamento/],["detalle",/observacion|detalle|\bnotas?\b|comentario/],["titulo",/nombre|contacto|funcionario|name/]]
+};
+const TYPES = [["Notebook",/note|laptop|portatil/],["Servidor",/servidor|server/],["Impresora",/impres|multifunc|printer/],["Cámara",/camara|cctv|\b[dn]vr\b/],["Tablet o celular",/tablet|celular|movil/],["Teléfono",/telefono|anexo/],["UPS",/\bups\b/],
+  ["Red",/switch|router|access|\bap\b|\bred\b|firewall|modem/],["PC",/\bpc\b|desktop|escritorio|comput|torre|all in one|\baio\b|\bcpu\b/]];
+const STATES = [["Con falla",/no oper|inoper|falla|\bmal[oa]?\b|defect|danad/],["En reparación",/repar|taller|servicio tecnico/],["De baja",/baja|retirad|desech|elimin/],["Operativo",/operativ|buen|activ|\bok\b|uso|funciona/]];
+/* 31/12/2027, 31-12-27, 2027-12-31 o el número con que Excel guarda las fechas. */
+function readDate(text) {
+  let m = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/), p = m && [m[1], m[2], m[3]];
+  if (!p && (m = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})\b/))) p = [m[3].length === 2 ? "20" + m[3] : m[3], m[2], m[1]];
+  if (!p && /^\d{5}$/.test(text)) return serialDate(text);
+  const date = p ? [p[0], p[1].padStart(2, "0"), p[2].padStart(2, "0")].join("-") : "";
+  return isDate(date) && iso(new Date(date + "T12:00")) === date ? date : "";
+}
+function readTable(list, rows) {
+  const labels = new Map(SCHEMA[list].fields.map(f => [plain(f[1]), f[0]]));
+  const columns = row => row.map(h => { const t = plain(h).trim(); return labels.get(t) || (t.length < 50 && COLUMNS[list].find(c => c[1].test(t))?.[0]) || ""; });
+  /* La fila de títulos puede no ser la primera. */
+  let best = 1, at = -1, cols = [];
+  rows.slice(0, 10).forEach((row, i) => { const c = columns(row), n = new Set(c.filter(Boolean)).size; if (n > best) { best = n; at = i; cols = c; } });
+  if (at < 0) throw new Error(`No se reconocieron las columnas. La primera fila debe tener títulos, por ejemplo: ${list === "equipos" ? "Nombre, Tipo, Ubicación, Usuario, Marca, Serie, IP" : "Nombre, Cargo, Teléfono, Correo"}.`);
+  const header = rows[at].map(h => String(h).trim());
+  let skipped = 0, broken = 0;
+  const items = rows.slice(at + 1).map(row => {
+    const v = {}, notes = [];
+    row.forEach((cell, i) => {
+      const text = String(cell ?? "").trim().replace(/^'(?=[=+\-@])/, ""), key = cols[i], name = header[i] || "";
+      /* El número de fila y los datos de MeshCentral no se copian al detalle. */
+      if (!text || plain(name) === plain(MESH_LABEL) || /^(n|nro|num|item|#)?[°º.]*$/i.test(name) && /^\d+$/.test(text)) return;
+      const value = /^\d{1,4}[-/]\d{1,2}[-/]\d{1,4}$/.test(text) && readDate(text) || text;
+      const note = () => notes.push(name ? name + ": " + value : value);
+      if (list === "equipos" && (key === "tipo" || key === "estado")) {
+        const options = SCHEMA.equipos.fields.find(f => f[0] === key)[3], hit = options.find(o => plain(o) === plain(text)) || (key === "tipo" ? TYPES : STATES).find(t => t[1].test(plain(text)))?.[0];
+        if (hit && !v[key]) v[key] = hit; else note();
+      } else if (key === "garantia") { const date = readDate(text); if (date) v.garantia = date; else note(); }
+      /* Excel muestra los números largos como 1,23E+11: esa serie ya no sirve. */
+      else if (key === "serie" && /^\d([.,]\d+)?E\+\d+$/i.test(text)) broken++;
+      else if (key === "detalle") notes.push(text);
+      else if (!key || (v[key] && !["marca","serie"].includes(key))) note();
+      else v[key] = v[key] ? v[key] + (key === "serie" ? " / " : " ") + text : text;
+    });
+    v.titulo ||= list === "equipos" ? (v.marca || v.serie || v.ip ? [v.tipo, v.marca, v.serie || v.ip].filter(Boolean).join(" ") : "") : v.correo || "";
+    if (notes.length) v.detalle = notes.join("\n");
+    if (!v.titulo) { skipped++; return null; }
+    if (list === "equipos" && !cols.includes("tipo")) v.tipo = TYPES.find(t => t[1].test(plain(v.titulo)))?.[0] || "";
+    return { values: v };
+  }).filter(Boolean);
+  return { items, notes: [skipped && `Filas sin nombre que no se importan: ${skipped}.`, broken && `Números de serie dañados por Excel (1,23E+11) que no se importan: ${broken}. Dale formato de texto a esa columna.`].filter(Boolean) };
+}
+
+/* Equipos exportados por MeshCentral (Group Action → Export device information), en CSV o JSON, con o sin detalles.
+   Formato según su código: p2downloadDeviceInfoCSV/JSON (default.handlebars) y getDeviceDetails (meshuser.js). */
+const isMesh = found => found.json || ["id","name","rname","icon"].every(h => found.rows[0]?.includes(h));
+const JUNK = /^(to be filled|default string|system (serial|product|manufacturer|version)|not (specified|available|applicable)|no (asset|enclosure)|none|n\/?a$|unknown|invalid|o\.?e\.?m\.?$|0+$|x+$|\.+$|0?123456789|asset[- ]?tag|chassis serial|base board)/i;
+const real = v => { const t = String(v ?? "").trim(); return JUNK.test(t) ? "" : t; };
+const isIp = v => /^\d{1,3}(\.\d{1,3}){3}$/.test(v);
+const isLocal = v => isIp(v) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(v);
+const MESH_TYPES = { 1:"PC", 2:"Notebook", 3:"Tablet o celular", 4:"Servidor", 5:"Otro", 6:"Red", 7:"Otro", 8:"Otro" };
+const niceTime = ms => Number(ms) > 0 ? new Date(Number(ms)).toLocaleString("es", { day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit" }) : "";
+const gigas = bytes => bytes > 0 ? Math.round(bytes / 2 ** 30 * 10) / 10 + " GB" : "";
+function readMesh({ rows, json }) {
+  const items = (json || rows.slice(1).map(r => Object.fromEntries(rows[0].map((h, i) => [h, r[i] ?? ""])))).map(x => json ? fromMeshJson(x) : fromMeshCsv(x)).filter(n => n?.id && n.name).map(meshItem);
+  if (!items.length) throw new Error("El archivo de MeshCentral no trae equipos.");
+  return { items, notes: items.some(i => i.info.Procesador) ? [] : ["Sin los detalles faltan serie, marca, procesador y memoria. En MeshCentral marca «Include device details» al exportar."] };
+}
+function fromMeshCsv(r) {
+  const mobile = r.icon === "3" && !r.cpu && !r.biosVendor; /* en Android, "board" trae la marca y el modelo */
+  return { id: r.id, name: r.name, rname: r.rname, host: r.host, icon: r.icon, ip: r.ip, os: r.osdesc, group: r.groupname,
+    vendor: real(r.chassisManufacturer) || real(r.boardVendor), model: mobile ? real(r.boardName) : "", board: mobile ? "" : [real(r.boardVendor), real(r.boardName)].filter(Boolean).join(" "),
+    serial: real(r.biosSerial) || real(r.chassisSerial), asset: real(r.chassisAssetTag), cpu: r.cpu, memory: Number(r.totalMemory), addresses: (r.addresses || "").split(" "), macs: (r.macs || "").split(" "),
+    av: (r.avdetails || "").split("|").map(a => a.split("/")).filter(a => a[0]).map(a => [a[0], a[1] === "enabled", a[2]]), tags: (r.tags || "").split("|"),
+    disks: [], locked: (r.bitlocker || "").replace(/\|/g, ", ").replace(/\//g, " "), boot: niceTime(r.lastbootuptime), last: r.lastConnectTime };
+}
+function fromMeshJson(x) {
+  const n = x?.node || x, hw = x?.sys?.hardware || {}, i = hw.identifiers || {}, linux = hw.linux || {}, mobile = hw.mobile;
+  if (!n || typeof n !== "object") return null;
+  const list = v => Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : [];
+  /* Cada red del equipo; se dejan fuera las virtuales (Docker, VPN, máquinas virtuales). */
+  const nets = [...Object.entries(x?.net?.netif2 || {}).filter(([name]) => !/virtual|vmware|vbox|hyper-v|vethernet|docker|loopback|\bvpn\b|\btap\b|tailscale|zerotier|bluetooth/i.test(name)).flatMap(([, v]) => list(v)), ...list(x?.net?.netif)];
+  const size = t => { const m = String(t ?? "").match(/([\d.]+)\s*([GM])/i); return m ? m[1] * (m[2].toUpperCase() === "G" ? 2 ** 30 : 2 ** 20) : 0; };
+  return { id: n._id, name: n.name, rname: n.rname, host: n.host, icon: n.icon, ip: n.ip, os: n.osdesc, group: n.groupname || n.meshnamel, user: list(n.users).filter(u => typeof u === "string").join(", "),
+    vendor: mobile ? mobile.brand : real(i.chassis_manufacturer) || real(linux.chassis_manufacturer) || real(linux.sys_vendor) || real(i.board_vendor), model: mobile ? mobile.model : real(i.product_name), board: [real(i.board_vendor), real(i.board_name)].filter(Boolean).join(" "),
+    serial: real(i.bios_serial) || real(linux.product_serial) || real(i.chassis_serial), asset: real(i.chassis_assettag) || real(linux.chassis_assettag), cpu: i.cpu_name || hw.windows?.cpu?.[0]?.Name,
+    memory: list(hw.windows?.memory).reduce((t, m) => t + (Number(m?.Capacity) || 0), 0) || list(linux.memory?.Memory_Device).reduce((t, m) => t + size(m?.Size), 0),
+    addresses: nets.map(a => a?.address || a?.v4addr), macs: nets.map(a => a?.mac), av: list(n.av).filter(a => a?.product).map(a => [a.product, a.enabled, a.updated == null ? "unknown" : a.updated ? "updated" : "notupdated"]), tags: list(n.tags),
+    disks: list(i.storage_devices).map(d => [d?.Model || d?.Caption, Number(d?.Size) > 0 && Math.round(d.Size / 1e9) + " GB"].filter(Boolean).join(" ")),
+    /* Solo el estado del cifrado: nunca la clave de recuperación que traían versiones antiguas. */
+    locked: Object.entries(hw.windows?.volumes || {}).filter(([, v]) => typeof v?.volumeStatus === "string").map(([k, v]) => k + " " + v.volumeStatus).join(", "),
+    boot: niceTime(n.lastbootuptime), last: niceTime(x?.lastConnect?.time) };
+}
+function meshItem(n) {
+  const text = v => typeof v === "string" || typeof v === "number" ? String(v).trim() : "", unique = list => [...new Set(list.map(text).filter(Boolean))].join(", ");
+  const own = n.addresses.map(text).filter(a => isIp(a) && !/^(127|169\.254)\./.test(a)), seen = [text(n.ip), text(n.host)].filter(isIp);
+  /* La IP que ve el servidor puede ser la pública del edificio: solo vale si es local o el equipo la tiene. */
+  const ip = seen.find(a => own.includes(a)) || (own.length ? own.find(isLocal) || own[0] : seen.find(isLocal)) || "";
+  const model = [text(n.vendor), text(n.model)].filter((v, i, a) => v && !(i === 0 && plain(a[1]).startsWith(plain(v).split(" ")[0]))).join(" ");
+  const info = { "Nombre en la red": plain(n.rname) !== plain(n.name) ? text(n.rname) : "", Grupo: text(n.group), Sistema: text(n.os), Procesador: text(n.cpu).replace(/\((R|TM)\)/gi, "").replace(/\s+/g, " "),
+    Memoria: gigas(n.memory), Discos: unique(n.disks), Placa: text(n.board), "Etiqueta de inventario": text(n.asset), MAC: unique(n.macs.filter(m => !/^00:00:00:00/.test(m))),
+    "IP pública": seen.find(a => a !== ip && !isLocal(a)) || "", Antivirus: unique(n.av.map(([name, on, fresh]) => `${name} (${on ? "activo" : "apagado"}${fresh === "updated" ? ", al día" : fresh === "notupdated" ? ", desactualizado" : ""})`)),
+    BitLocker: text(n.locked), Etiquetas: unique(n.tags), "Último encendido": text(n.boot), "Última conexión": text(n.last) };
+  return { mesh: text(n.id), alias: text(n.rname), values: { titulo: text(n.name), tipo: MESH_TYPES[n.icon] || "", lugar: text(n.group), usuario: text(n.user), marca: model, serie: text(n.serial), ip },
+    info: Object.fromEntries(Object.entries(info).filter(e => e[1]).map(([k, v]) => [k, v.replace(/[\r\n]+/g, " ")])) };
+}
+
+/* Empareja lo que viene con lo que ya existe, sin duplicar. Si hay duda (dos iguales), se agrega aparte. */
+const keyOf = v => plain(v).replace(/[^a-z0-9]/g, "");
+const serials = v => String(v ?? "").split("/").map(keyOf).filter(k => k.length > 3);
+function planImport(list, incoming) {
+  const found = new Map(), used = new Set();
+  const differ = (x, r) => { const a = serials(x.serie), b = serials(r.values.serie); return a.length && b.length && !a.some(k => b.includes(k)); };
+  const pass = (mine, theirs, inOrder, check) => {
+    const group = (rows, keys) => { const m = new Map(); for (const x of rows) for (const k of new Set(keys(x))) if (k) m.set(k, [...(m.get(k) || []), x]); return m; };
+    const a = group(data[list].filter(x => !used.has(x.id)), mine), b = group(incoming.filter(r => !found.has(r)), theirs);
+    for (const [k, rows] of b) {
+      const items = a.get(k) || [];
+      if (!inOrder && (rows.length > 1 || items.length > 1)) continue;
+      rows.forEach((r, i) => { const x = items[i]; if (x && !used.has(x.id) && !found.has(r) && !(check && differ(x, r))) { used.add(x.id); found.set(r, x); } });
+    }
+  };
+  const all = v => { const k = ["titulo","lugar","usuario","cargo","marca","serie","ip","fono","correo"].map(f => keyOf(v[f])).join("|"); return keyOf(k) ? [k] : []; };
+  pass(x => [x.meshId], r => [r.mesh], false);
+  pass(x => serials(x.serie), r => serials(r.values.serie), false);
+  if (list === "contactos") pass(x => [keyOf(x.correo)], r => [keyOf(r.values.correo)], false);
+  pass(all, r => r.mesh ? [] : all(r.values), true, true);
+  pass(x => [keyOf(x.titulo) && keyOf(x.titulo) + "|" + keyOf(x.lugar || x.cargo)], r => [keyOf(r.values.titulo) && keyOf(r.values.titulo) + "|" + keyOf(r.values.lugar || r.values.cargo)], false, true);
+  pass(x => [keyOf(x.titulo)], r => [keyOf(r.values.titulo), keyOf(r.alias)], false, true);
+  const plan = { add: [], change: [], same: 0 };
+  for (const r of incoming) {
+    const item = found.get(r), next = r.mesh ? fromMesh(item || {}, r) : fromTable(item || {}, r.values);
+    if (!item) plan.add.push(next);
+    else if (Object.keys(next).length) plan.change.push([item, next]);
+    else plan.same++;
+  }
+  return plan;
+}
+/* Excel o CSV: manda el archivo, salvo las celdas vacías. Las observaciones se suman, no se reemplazan. */
+function fromTable(item, values) {
+  const out = {};
+  for (const [k, v] of Object.entries(values)) {
+    const now = String(item[k] ?? "");
+    if (k === "detalle") {
+      const lines = v.split(/\r?\n/).filter(l => l.trim() && !plain(now).includes(plain(l.trim())));
+      if (lines.length) out.detalle = [now, ...lines].filter(Boolean).join("\n");
+    } else if (v && v !== now && !(k === "serie" && serials(v).length && serials(v).every(s => serials(now).includes(s)))) out[k] = v;
+  }
+  return out;
+}
+/* MeshCentral: solo cambia lo que él mismo escribió antes o lo que está vacío. Lo escrito a mano se respeta. */
+function fromMesh(item, row) {
+  let base = {};
+  try { base = JSON.parse(item.meshBase || "{}") || {}; } catch (e) {}
+  const out = {}, next = { ...base };
+  for (const [k, v] of Object.entries(row.values)) {
+    const now = String(item[k] ?? "");
+    /* El archivo sin detalles trae menos: no reemplaza "Dell OptiPlex 7090" por "Dell". */
+    if (!v || (k === "marca" && now === base[k] && plain(now).includes(plain(v)))) continue;
+    if (now ? now === base[k] && plain(now) !== plain(v) : !base[k]) out[k] = v;
+    next[k] = plain(now) === plain(v) ? now : v;
+  }
+  const info = Object.entries({ ...Object.fromEntries(infoRows(item.meshInfo).filter(r => r[0])), ...row.info }).map(([k, v]) => k + ": " + v).join("\n");
+  for (const [k, v] of [["meshId", row.mesh], ["meshInfo", info], ["meshBase", JSON.stringify(next)]]) if (v !== (item[k] ?? "")) out[k] = v;
+  if (Object.keys(out).length) out.meshFecha = today();
+  return out;
+}
+
+async function importFrom(list, load) {
+  const mine = askId;
+  let read;
+  try {
+    const found = await load();
+    read = list === "equipos" && isMesh(found) ? readMesh(found) : readTable(list, found.rows || []);
+    if (dlg.open && askId !== mine) return; /* se abrió otra cosa mientras leía */
+  } catch (e) { ask("No se pudo leer la lista", `<p>${esc(e.message)}</p>`, ""); return; }
+  const plan = planImport(list, read.items), label = k => k === "meshInfo" ? MESH_LABEL : SCHEMA[list].fields.find(f => f[0] === k)?.[1];
+  const lines = rows => rows.slice(0, 100).join("") + (rows.length > 100 ? `<div class="sub">… y ${rows.length - 100} más</div>` : "");
+  const total = plan.add.length + plan.change.length;
+  ask("Revisar antes de importar", `<p>${total ? `Se agregan <b>${plan.add.length}</b> y se actualizan <b>${plan.change.length}</b>.` : "No hay nada nuevo."}${plan.same ? ` ${plan.same} ya están igual.` : ""} No se borra nada.</p>`
+    + read.notes.map(n => `<p class="sub">${esc(n)}</p>`).join("")
+    + (plan.add.length ? `<details ${plan.add.length < 9 ? "open" : ""}><summary>Nuevos</summary>${lines(plan.add.map(x => `<div class="card"><div class="grow"><b>${esc(x.titulo)}</b><div class="sub">${join(x.tipo, x.lugar, x.usuario, x.marca, x.serie, x.ip, x.cargo, x.fono, x.correo)}</div></div></div>`))}</details>` : "")
+    + (plan.change.length ? `<details ${plan.change.length < 9 ? "open" : ""}><summary>Actualizados</summary>${lines(plan.change.map(([item, next]) => `<div class="card"><div class="grow"><b>${esc(item.titulo)}</b>${Object.keys(next).filter(label).map(k => `<div class="sub">${esc(label(k))}${k === "meshInfo" || k === "detalle" ? "" : `: ${esc(item[k] || "vacío")} → ${esc(next[k])}`}</div>`).join("")}</div></div>`))}</details>` : ""),
+    total ? "Importar" : "", () => {
+      keepUndo("importación");
+      const now = planImport(list, read.items);
+      for (const next of now.add) data[list].push({ ...(list === "equipos" ? { tipo:"Otro", estado:"Operativo" } : {}), ...Object.fromEntries(Object.entries(next).filter(e => e[1])), id: uid(), mod: stamp() });
+      for (const [item, next] of now.change) Object.assign(item, next, { mod: stamp(item) });
+      goto(list === "equipos" ? "equipos" : "more"); if (list !== "equipos") page = list;
+    });
 }
 
 /* Devuelve false si el archivo no se pudo entregar. */
@@ -734,7 +1285,8 @@ async function download(filename, text, type) {
     } catch (e) { ask("No se descargó", "<p>Usa el botón Copiar.</p>", ""); return false; }
   }
   const file = new File([text], filename, { type });
-  if (navigator.canShare?.({ files:[file] })) {
+  /* En el celular se comparte; en el PC se descarga. */
+  if (touch && navigator.canShare?.({ files:[file] })) {
     try { await navigator.share({ files:[file] }); return true; }
     catch (e) { if (e.name === "AbortError") return false; }
   }
@@ -755,36 +1307,85 @@ function copyText(text, title) {
 
 function isAddition(text) { try { return JSON.parse(text).agregar === true; } catch (e) { return false; } }
 
-function restore(text) {
+const amounts = c => LISTS.filter(l => c[l].length).map(l => `${c[l].length} ${l}`).join(", ") || "nada";
+function restore(text, what = "restauración") {
   let c = null;
   try { c = clean(JSON.parse(text)); } catch (e) {}
   if (!c) return "Ese texto no es un respaldo válido.";
   /* Archivo para agregar: solo suma lo que todavía no está. */
   if (isAddition(text)) {
-    for (const list of LISTS) for (const x of c[list]) if (!find(list, x.id)) {
-      delete data.borrados[x.id];
-      data[list].push({ ...x, mod: stamp() });
-    }
+    keepUndo("agregar datos");
+    for (const list of LISTS) for (const x of c[list]) if (!find(list, x.id)) data[list].push({ ...x, mod: stamp(null, x.id) });
     return;
   }
-  /* Lo restaurado manda también sobre lo que hay en internet. */
-  const now = Date.now(), keep = new Set();
-  for (const list of LISTS) for (const x of c[list]) { x.mod = String(now); keep.add(x.id); }
+  keepUndo(what);
+  /* Lo restaurado manda también sobre lo que hay en internet, aunque otro aparato tenga el reloj adelantado. */
+  const mine = new Map(listsOf(data).flatMap(l => data[l]).map(x => [x.id, x])), keep = new Set();
+  for (const list of listsOf(c)) for (const x of c[list]) { x.mod = String(Math.max(Number(stamp(x)), Number(stamp(mine.get(x.id), x.id)))); keep.add(x.id); }
   c.borrados = { ...data.borrados };
-  for (const list of LISTS) for (const x of data[list]) if (!keep.has(x.id)) c.borrados[x.id] = now;
+  for (const [id, x] of mine) if (!keep.has(id)) c.borrados[id] = Number(stamp(x));
   for (const id of keep) delete c.borrados[id];
   if (data.pc) c.pc = data.pc;
   data = c; storageOk = true;
 }
+const sureRestore = (text, name) => {
+  let c = null;
+  try { c = clean(JSON.parse(text)); } catch (e) {}
+  if (!c) return ask("No se pudo restaurar", "<p>Ese archivo no es un respaldo de la Bitácora.</p>", "");
+  const add = isAddition(text), has = `<p>${name ? `<b>${esc(name)}</b> tiene` : "Tiene"} ${esc(amounts(c))}.</p>`;
+  ask(add ? "Agregar datos" : "Restaurar respaldo", has + (add ? "<p>Se suman a lo que ya tienes. No se borra nada.</p>"
+    : `<p>Reemplaza todo lo que hay ahora (${esc(amounts(data))}), también en tus otros aparatos.</p><p class="sub">Después puedes deshacerlo en Más → Respaldo.</p>`), add ? "Agregar" : "Restaurar", () => restore(text));
+};
 
-const goto = id => { tab = id; page = ""; query = ""; filter = ""; window.scrollTo(0, 0); };
+const goto = id => { tab = id; page = ""; query = ""; filter = ""; from = null; window.scrollTo(0, 0); };
+/* Vuelve desde la ficha de un equipo al lugar exacto donde se estaba. */
+function goBackFrom() {
+  if (from) ({ tab, page, query, filter } = from); else page = "";
+  const y = from?.y || 0;
+  from = null;
+  setTimeout(() => window.scrollTo(0, y));
+}
+const caseText = c => [c.titulo, ...[["Estado", c.estado], ["Prioridad", c.prioridad], ["Lugar", c.lugar], ["Lo pidió", c.quien], ["Equipo", [find("equipos", c.equipo)].filter(Boolean).map(e => [e.titulo, e.marca, e.serie && "serie " + e.serie, e.ip].filter(Boolean).join(", "))[0]],
+  ["Fecha", c.fecha && niceDate(c.fecha)], ["Para", c.para && niceDate(c.para)], ["Detalle", c.detalle], ["Solución", c.solucion]].filter(x => x[1]).map(([k, v]) => k + ": " + v)].join("\n");
+/* Botones que salen del formulario: primero hay que guardar lo escrito. */
+const unsaved = () => { if (dirty) { $("#err").textContent = "Guarda primero los cambios."; dlg.scrollTop = 0; } return dirty; };
+/* Escribe en un campo del formulario abierto, como si se tecleara. */
+function write(name, text) {
+  const el = dlg.querySelector(`[name="${name}"]`);
+  if (!el) return;
+  el.value = text(el.value);
+  el.dispatchEvent(new Event("input", { bubbles:true }));
+  el.focus();
+  el.setSelectionRange?.(el.value.length, el.value.length);
+}
 const actions = {
   tab: goto,
   page: id => { page = id; window.scrollTo(0, 0); },
   new: (id, el) => edit(el.dataset.list),
   edit: (id, el) => { const item = find(el.dataset.list, id); if (item) edit(el.dataset.list, item); },
+  ficha: id => { from = { tab, page, query, filter, y: window.scrollY }; tab = "equipos"; page = id; window.scrollTo(0, 0); },
+  back: goBackFrom,
   caseFor: id => edit("casos", null, { equipo: id, lugar: find("equipos", id)?.lugar || "" }),
-  solve, reopen,
+  upkeep: id => { const e = find("equipos", id); if (e) edit("casos", null, { titulo:"Mantención de " + e.titulo, equipo: id, lugar: e.lugar || "", prioridad:"Baja", cada:"180", categoria:"Mantenciones", para: addDays(today(), 7) }); },
+  solve: id => solve(id), reopen,
+  duplicate: id => { const c = find("casos", id); if (c && !unsaved()) edit("casos", null, Object.fromEntries(["titulo","prioridad","lugar","quien","equipo","detalle","categoria"].map(k => [k, c[k] || ""]))); },
+  copyCase: id => { const c = find("casos", id); if (c && !unsaved()) copyText(caseText(c), "Caso"); },
+  copyPhone: id => copyText(find("contactos", id)?.fono || "", "Teléfono"),
+  fillTitle: text => write("titulo", () => text),
+  useSolution: id => write("solucion", () => find("casos", id)?.solucion || ""),
+  stampNote: () => write("detalle", old => (old.trim() ? old.trimEnd() + "\n" : "") + new Date().toLocaleString("es", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) + ": "),
+  month: n => { month = moveMonth(month, Number(n)); },
+  print: () => window.print(),
+  goSync: () => { goto("more"); page = "sync"; },
+  goBackup: () => { goto("more"); page = "respaldo"; },
+  importList: list => ask(list === "equipos" ? "Importar inventario" : "Importar contactos", `<p class="sub">Elige un Excel (.xlsx) o CSV. La primera fila debe tener los títulos: ${list === "equipos" ? "Nombre, Tipo, Ubicación, Usuario, Marca, Serie, IP…" : "Nombre, Cargo, Teléfono, Correo…"}</p>
+    ${list === "equipos" ? `<p class="sub"><b>Desde MeshCentral:</b> marca los equipos, toca <b>Group Action</b> (Acción de Grupo) → <b>Export device information</b>, marca <b>Include device details</b> y baja el CSV o el JSON.</p>` : ""}
+    <button type="button" class="btn" data-act="pickSheet" data-id="${list}">Elegir archivo</button><label>O copia las celdas en Excel y pégalas aquí<textarea name="text" rows="5"></textarea></label>`, "Revisar",
+    v => { if (!v.text.trim()) return "Elige un archivo o pega las celdas."; setTimeout(() => importFrom(list, () => readText(v.text))); }),
+  pickSheet: list => { $("#sheet").dataset.list = list; $("#sheet").click(); },
+  undo: () => { const u = undoCopy(); if (u) ask("Deshacer " + esc(u.what), `<p>Todo vuelve a como estaba el ${esc(new Date(u.at).toLocaleString("es", { day:"numeric", month:"long", hour:"2-digit", minute:"2-digit" }))}: ${esc(amounts(clean(u.data) || blank()))}. Se pierde lo anotado después.</p>`, "Deshacer", () => restore(JSON.stringify(u.data), "volver atrás")); },
+  damaged: () => copyText(stored(COPIES.damaged) || "", "Datos dañados"),
+  dropDamaged: () => ask("Quitar la copia dañada", "<p>Hazlo cuando ya hayas recuperado tus datos.</p>", "Quitar", () => { try { localStorage.removeItem(COPIES.damaged); } catch (e) {} }),
   later: () => { goto("casos"); filter = "next"; },
   filter: id => { filter = id; },
   accent: id => { data.accent = id; save(); },
@@ -792,11 +1393,12 @@ const actions = {
   csv: id => download(id + "-" + today() + ".csv", csv(id), "text/csv"),
   export: async () => {
     if (sync) {
-      ask("Guardando…", "<p>Subiendo el respaldo cifrado.</p>", "");
+      /* Si mientras tanto se abrió otra cosa, no se le pone encima. */
+      const mine = ask("Guardando…", "<p>Subiendo el respaldo cifrado.</p>", ""), tell = (title, body) => { if (stillOpen(mine)) ask(title, body, ""); };
       try {
-        await backupToGithub(); render();
-        ask("Respaldo guardado", "<p>Quedó cifrado en la carpeta <b>respaldos</b> de tu repositorio privado.</p>", "");
-      } catch (e) { ask("No se pudo guardar", `<p>${esc(e instanceof TypeError ? "Sin conexión." : e.message)}</p>`, ""); }
+        await backupToGithub(); refresh();
+        tell("Respaldo guardado", "<p>Quedó cifrado en la carpeta <b>respaldos</b> de tu repositorio privado.</p>");
+      } catch (e) { tell("No se pudo guardar", `<p>${esc(e instanceof TypeError ? "Sin conexión." : e.message)}</p>`); }
       return;
     }
     if (await download("bitacora-ti-" + today() + ".json", JSON.stringify({ ...data, lastBackup: today() }), "application/json")) {
@@ -806,28 +1408,34 @@ const actions = {
   copy: () => copyText(JSON.stringify(data), "Copia este texto"),
   cloudList: async () => {
     if (!sync) return ask("Falta conectar", "<p>Primero conecta en <b>Más → PC y celular</b>.</p>", "");
-    ask("Buscando…", "<p>Un momento.</p>", "");
+    const mine = ask("Buscando…", "<p>Un momento.</p>", ""), tell = (title, body) => { if (stillOpen(mine)) ask(title, body, ""); };
     try {
       const res = await github("/contents/respaldos");
       if (!res.ok && res.status !== 404) throw new Error("GitHub respondió " + res.status + ".");
       const names = res.ok ? (await res.json()).map(f => f.name).filter(n => /^[\w.-]+\.json$/.test(n)).sort().reverse() : [];
-      if (!names.length) return ask("Sin respaldos", "<p>Todavía no hay respaldos guardados.</p>", "");
-      ask("Elige un respaldo", `<div class="menu">${names.slice(0, 30).map(n => `<button type="button" data-act="cloudOpen" data-id="${n}">${esc(n.replace(".json", ""))}</button>`).join("")}</div>`, "");
-    } catch (e) { ask("No se pudo leer", `<p>${esc(e instanceof TypeError ? "Sin conexión." : e.message)}</p>`, ""); }
+      if (!names.length) return tell("Sin respaldos", "<p>Todavía no hay respaldos guardados.</p>");
+      tell("Elige un respaldo", `<div class="menu">${names.slice(0, 30).map(n => `<button type="button" data-act="cloudOpen" data-id="${n}">${esc(n.replace(".json", ""))}</button>`).join("")}</div>`);
+    } catch (e) { tell("No se pudo leer", `<p>${esc(e instanceof TypeError ? "Sin conexión." : e.message)}</p>`); }
   },
   cloudOpen: async name => {
+    if (!sync) return;
+    const mine = ask("Abriendo…", "<p>Un momento.</p>", "");
     try {
       const res = await github("/contents/respaldos/" + name);
       if (!res.ok) throw new Error("No se encontró el respaldo.");
       const meta = await res.json();
       const content = meta.content || (await (await github("/git/blobs/" + meta.sha)).json()).content;
       const text = JSON.stringify((await unseal(new TextDecoder().decode(unb64(content)), sync.pass)).obj);
-      ask("Restaurar respaldo", `<p>Reemplaza todo lo que hay ahora por <b>${esc(name)}</b>.</p>`, "Restaurar", () => restore(text));
-    } catch (e) { ask("No se pudo restaurar", `<p>${esc(e.message)}</p>`, ""); }
+      if (stillOpen(mine)) sureRestore(text, name.replace(".json", ""));
+    } catch (e) { if (stillOpen(mine)) ask("No se pudo restaurar", `<p>${esc(e instanceof TypeError ? "Sin conexión." : e.message)}</p>`, ""); }
   },
   import: () => $("#file").click(),
-  paste: () => ask("Pegar respaldo", `<p class="sub">Reemplaza todo lo que hay ahora.</p><textarea name="text" rows="8"></textarea>`, "Restaurar", v => restore(v.text)),
-  wipe: () => ask("Borrar todo", "<p>Se borra todo <b>de este aparato</b> y se desconecta la sincronización. La copia de internet no se toca.</p>", "Sí, borrar", () => { disconnect(); data = blank(); storageOk = true; }),
+  paste: () => ask("Pegar respaldo", `<p class="sub">Reemplaza todo lo que hay ahora.</p><textarea name="text" rows="8"></textarea>`, "Continuar", v => { if (!v.text.trim()) return "Pega el texto del respaldo."; setTimeout(() => sureRestore(v.text)); }),
+  wipe: () => ask("Borrar todo", "<p>Se borra todo <b>de este aparato</b> y se desconecta la sincronización. La copia de internet no se toca.</p>", "Sí, borrar", () => {
+    disconnect();
+    try { for (const key of [KEY, ...Object.values(COPIES)]) localStorage.removeItem(key); } catch (e) {}
+    data = blank(); lastText = null; storageOk = saveOk = true;
+  }),
   syncOn: () => ask("Conectar sincronización",
     field(["repo","Repositorio privado","text"], sync?.repo || "GESkritch/bitacora-datos")
     + field(["token","Código de acceso de GitHub","password"], "")
@@ -858,27 +1466,47 @@ document.addEventListener("change", e => {
   if (!key) return;
   data[key] = e.target.value.trim(); save(); render();
 });
+/* Teclado del PC: Enter abre una tarjeta y "/" lleva al buscador. */
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.getAttribute?.("role") === "button") { e.preventDefault(); e.target.click(); }
+  if (e.key === "/" && !dlg.open && !["INPUT","SELECT","TEXTAREA"].includes(e.target.tagName)) {
+    if (!$("#search")) { goto("home"); render(); }
+    e.preventDefault(); $("#search").focus();
+  }
+});
+$("#sheet").addEventListener("change", e => {
+  const file = e.target.files[0], list = e.target.dataset.list;
+  if (!file || !SCHEMA[list]) return;
+  importFrom(list, async () => {
+    if (file.size > 30e6) throw new Error("El archivo es demasiado grande.");
+    return readFile(new Uint8Array(await file.arrayBuffer()));
+  }).finally(() => { e.target.value = ""; });
+});
 $("#file").addEventListener("change", async e => {
   const file = e.target.files[0];
   if (!file) return;
   const text = await file.text();
   e.target.value = "";
-  const add = isAddition(text);
-  ask(add ? "Agregar datos" : "Restaurar respaldo", add ? "<p>Se suman a lo que ya tienes. No se borra nada.</p>" : "<p>Esto reemplaza todo lo que hay ahora.</p>", add ? "Agregar" : "Restaurar", () => restore(text));
+  sureRestore(text, file.name);
 });
 dark.addEventListener("change", applyTheme);
 /* Botón "atrás" de Android: cierra el formulario o vuelve a Inicio. */
 window.goBack = () => {
   if (dlg.open) { close(); return true; }
-  if (page) { page = ""; render(); return true; }
+  if (page) { goBackFrom(); render(); return true; }
   if (tab !== "home") { goto("home"); render(); return true; }
   return false;
 };
 
 /* Enlace de instalación: el código llega después de # y no se envía a ningún servidor. */
-if (/^#pc=/.test(location.hash || "") && storageOk && setPcKey(location.hash.slice(4))) history.replaceState(null, "", location.pathname);
+const start = location.hash || "";
+/* Tras una actualización automática se vuelve a la misma pantalla. */
+try { const place = JSON.parse(sessionStorage.getItem("bitacora-ti-lugar")); sessionStorage.removeItem("bitacora-ti-lugar"); if (place && Object.hasOwn(views, place.tab)) ({ tab, page, filter } = place); } catch (e) {}
+if (start.length > 1) history.replaceState(null, "", location.pathname);
+if (/^#pc=/.test(start) && storageOk && !data.pc) setPcKey(start.slice(4));
 render();
-document.addEventListener("visibilitychange", () => { if (document.hidden) pcStop(); else pcStart(); });
+/* Si la app quedó abierta de un día para otro, se actualizan la fecha y lo atrasado. */
+document.addEventListener("visibilitychange", () => { if (document.hidden) pcStop(); else { pcStart(); if (drawnOn !== today()) refresh(); } });
 navigator.storage?.persist?.().catch(() => {});
 /* La app de Android antigua guardaba aparte: se traen esos datos una sola vez. */
 try {
@@ -896,30 +1524,49 @@ try {
   }
 } catch (e) {}
 
-/* Si la página cambió en internet, se vuelve a cargar sola. */
+recoverDraft();
+if (!dlg.open && start === "#nuevo-caso") edit("casos");
+/* Un enlace no cambia por su cuenta un código que ya existe. */
+if (!dlg.open && /^#pc=[0-9a-f]{32}$/i.test(start) && data.pc && start.slice(4).toLowerCase() !== data.pc.k)
+  ask("Cambiar el código de Mi PC", "<p>El enlace trae otro código de conexión. Acéptalo solo si lo acabas de crear en tu PC.</p>", "Cambiar", () => { setPcKey(start.slice(4)); });
+
+/* Si la página cambió en internet, se vuelve a cargar sola. Se compara la versión publicada con la que está abierta:
+   así también se actualiza cuando la app se abrió sin conexión con la copia guardada. */
 let pageTag = null;
 async function checkUpdate() {
   if (location.protocol !== "https:" || window.claude) return;
   try {
-    const res = await fetch("index.html", { method:"HEAD", cache:"no-cache" });
-    const tag = res.ok && (res.headers.get("etag") || res.headers.get("last-modified"));
-    if (!tag) return;
-    if (pageTag && tag !== pageTag && !dlg.open && !["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName)) location.reload();
-    else pageTag ||= tag;
+    const res = await fetch("index.html", { cache:"no-cache" });
+    if (!res.ok) return;
+    const tag = res.headers.get("etag") || res.headers.get("last-modified") || "", version = (await res.text()).match(/const VERSION = "([^"]+)"/)?.[1];
+    if (!version) return;
+    const next = version !== VERSION ? version : pageTag && tag && tag !== pageTag ? tag : "";
+    pageTag ||= tag;
+    if (next && busy) return void setTimeout(checkUpdate, 3000);
+    if (!next || dlg.open || ["INPUT","TEXTAREA","SELECT"].includes(document.activeElement?.tagName)) return;
+    /* Como mucho una recarga cada 10 minutos por versión, por si internet sigue entregando la anterior. */
+    const [was, at] = (sessionStorage.getItem("bitacora-ti-recarga") || "").split("|");
+    if (was === next && Date.now() - at < 600000) return;
+    sessionStorage.setItem("bitacora-ti-recarga", next + "|" + Date.now());
+    sessionStorage.setItem("bitacora-ti-lugar", JSON.stringify({ tab, page, filter }));
+    location.reload();
   } catch (e) {}
 }
 checkUpdate();
 setInterval(() => { if (!document.hidden) checkUpdate(); }, 300000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+window.addEventListener?.("online", checkUpdate);
 
 syncNow();
-setInterval(() => { if (!document.hidden) syncNow(); }, 60000);
+setInterval(() => { if (!document.hidden) { syncNow(); if (drawnOn !== today()) refresh(); } }, 60000);
 document.addEventListener("visibilitychange", () => syncNow());
 window.addEventListener?.("online", syncNow);
 /* Otra pestaña del mismo navegador cambió los datos. */
 window.addEventListener?.("storage", e => {
-  if (e.key !== KEY || !e.newValue) return;
-  try { const c = clean(JSON.parse(e.newValue)); if (c) { Object.assign(data, merge(data, c)); refresh(); } } catch (x) {}
+  if (e.key === SYNC_KEY) { try { sync = JSON.parse(e.newValue); } catch (x) {} syncTag = ""; refresh(); return; }
+  if (e.key === KEY && !e.newValue) return location.reload(); /* allá se borró todo */
+  if (e.key !== KEY) return;
+  try { absorb(e.newValue, true); lastText = e.newValue; refresh(); } catch (x) {}
 });
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
