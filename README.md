@@ -56,6 +56,7 @@ Sin dependencias: la app es `index.html`. La APK muestra la web, así que los ca
 Al publicar una versión: subir `VERSION` en `index.html`, actualizar este archivo y crear el release.
 
 ## Versiones
+- **2.2:** si dos aparatos editan el mismo registro sin conexión, se juntan los cambios de ambos; solo si tocan el mismo campo gana el más nuevo.
 - **2.1:** importar inventario desde Excel y MeshCentral, ficha del equipo, buscar en todo, informe por mes, soluciones anteriores, borradores y deshacer. Sincronización más segura: junta los cambios de dos aparatos campo por campo, gasta menos datos y avisa en Inicio si deja de funcionar. Abre rápido con mala conexión y se actualiza sola también después de usarse sin internet.
 - **2.0:** los pendientes ahora son casos (se convierten solos): fecha "Para cuándo", mantenciones repetidas y vista de Programados.
 - **1.9:** la app confirma que el ESP recibió cada orden; el programa del PC se reabre solo y el ESP se reinicia si pierde la conexión.

@@ -100,7 +100,7 @@ nav button.on svg{background:color-mix(in srgb,var(--acc) 22%,transparent);borde
 <script>
 "use strict";
 const KEY = "bitacora-ti-v1";
-const VERSION = "2.1";
+const VERSION = "2.2";
 const ACCENTS = ["#2563eb","#0d9488","#4f46e5","#7e22ce","#be185d","#b45309","#15803d","#334155"];
 const STATUS = ["Abierto","En espera","Resuelto"];
 const PRIORITY = ["Alta","Media","Baja"];
@@ -186,6 +186,9 @@ function clean(raw) {
 /* storageOk: se puede usar la memoria del navegador. saveOk: el último guardado resultó. */
 let data = blank(), storageOk = true, saveOk = true, lastText = null;
 const COPIES = { old: KEY + "-antes-2.0", undo: KEY + "-antes-restaurar", draft: KEY + "-borrador", damaged: KEY + "-danado" };
+/* Lo último que este aparato tuvo igual que internet: sirve para saber qué campo cambió cada lado. */
+const BASE_KEY = KEY + "-base";
+const dropBase = () => { try { localStorage.removeItem(BASE_KEY); } catch (e) {} };
 const stored = key => { try { return localStorage.getItem(key); } catch (e) { return null; } };
 try {
   const saved = localStorage.getItem(KEY);
@@ -219,7 +222,7 @@ function persist() {
   } catch (e) {}
   const text = JSON.stringify(data);
   /* Si la memoria está llena se liberan las copias viejas y se intenta otra vez. */
-  for (const extra of ["", COPIES.undo, COPIES.old]) {
+  for (const extra of ["", BASE_KEY, COPIES.undo, COPIES.old]) {
     try { if (extra) localStorage.removeItem(extra); localStorage.setItem(KEY, text); lastText = text; saveOk = true; return; } catch (e) {}
   }
   saveOk = false;
@@ -542,8 +545,26 @@ async function unseal(text, pass) {
 /* Si dos copias tienen la misma marca, todos los aparatos eligen la misma: así no se pisan sin fin. */
 const flat = x => JSON.stringify(Object.entries(x).sort());
 const newer = (x, y) => modOf(x) > modOf(y) || (modOf(x) === modOf(y) && flat(x) > flat(y));
+/* Campos que solo tienen sentido juntos: se toman del mismo lado. */
+const TOGETHER = [["estado","resuelto","resueltoEn"], ["meshId","meshInfo","meshBase","meshFecha"]];
+/* El mismo registro cambiado en los dos lados: cada campo se toma de quien lo cambió; si fueron ambos, del más nuevo. */
+function combine(x, y, old) {
+  const [win, lose] = newer(y, x) ? [y, x] : [x, y];
+  const out = { ...win }, done = new Set(["id","mod"]);
+  for (const k of new Set([...Object.keys(win), ...Object.keys(lose)])) {
+    if (done.has(k)) continue;
+    const group = TOGETHER.find(g => g.includes(k)) || [k];
+    group.forEach(f => done.add(f));
+    const same = o => group.every(f => (o[f] ?? "") === (old[f] ?? ""));
+    if (same(win) && !same(lose)) for (const f of group) if (f in lose) out[f] = lose[f]; else delete out[f];
+  }
+  const body = o => flat({ ...o, mod:"" });
+  if (body(out) === body(win)) return win;
+  out.mod = String(Math.max(modOf(x), modOf(y)) + 1);
+  return out;
+}
 /* Une dos copias: gana el cambio más nuevo y los borrados se respetan. */
-function merge(a, b) {
+function merge(a, b, base) {
   const borrados = { ...a.borrados };
   for (const [id, t] of Object.entries(b.borrados)) borrados[id] = Math.max(t, borrados[id] || 0);
   const out = { borrados };
@@ -551,9 +572,12 @@ function merge(a, b) {
   if (pc) out.pc = pc;
   for (const list of new Set([...listsOf(a), ...listsOf(b)])) {
     const byId = new Map((a[list] || []).map(x => [x.id, x]));
+    const before = new Map((base?.[list] || []).map(x => [x.id, x]));
     for (const x of b[list] || []) {
-      const mine = byId.get(x.id);
-      if (!mine || newer(x, mine)) byId.set(x.id, x);
+      const mine = byId.get(x.id), old = before.get(x.id);
+      if (!mine) byId.set(x.id, x);
+      else if (old && flat(mine) !== flat(old) && flat(x) !== flat(old)) byId.set(x.id, combine(mine, x, old));
+      else if (newer(x, mine)) byId.set(x.id, x);
     }
     out[list] = [...byId.values()].filter(x => !Object.hasOwn(borrados, x.id) || modOf(x) > borrados[x.id]);
   }
@@ -571,6 +595,10 @@ async function github(path, options = {}, tag = "") {
   return res;
 }
 
+/* Si no cabe, se sigue sin ella: gana el cambio más nuevo, como antes. */
+function keepBase(d) {
+  try { localStorage.setItem(BASE_KEY, JSON.stringify(d)); } catch (e) { dropBase(); }
+}
 async function syncOnce() {
   const file = "/contents/datos.json", mine = sync;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -590,10 +618,15 @@ async function syncOnce() {
     else if (!(await github("")).ok) throw new Error("No se encuentra el repositorio o el código no tiene acceso.");
 
     if (sync !== mine) return false; /* se desconectó o cambió mientras tanto */
-    const merged = remote ? merge(data, remote) : merge(data, blank());
+    /* Primero se suma lo que haya guardado otra pestaña. */
+    persist();
+    let base = null;
+    try { base = clean(JSON.parse(stored(BASE_KEY))); } catch (e) {}
+    const merged = remote ? merge(data, remote, base) : merge(data, blank());
     const changed = print(merged) !== print(data);
     Object.assign(data, merged);
     if (changed) { persist(); refresh(); }
+    if (remote && saveOk) keepBase(remote);
     syncTag = "";
     if (remote && print(merged) === print(remote)) {
       syncTag = res.headers.get("etag") || ""; syncPrint = print(merged);
@@ -603,7 +636,7 @@ async function syncOnce() {
     const body = { message:"sincronizar", content: btoa(await seal(merged, mine.pass, salt)), sha };
     if (sync !== mine) return false;
     const put = await github(file, { method:"PUT", body: JSON.stringify(body) });
-    if (put.ok) return true;
+    if (put.ok) { if (saveOk) keepBase(merged); return true; }
     if (put.status !== 409 && put.status !== 422) throw new Error(put.status === 404 ? "El código no tiene permiso para escribir." : "No se pudo subir (" + put.status + ").");
   }
   throw new Error("Otro aparato está guardando. Se intentará de nuevo.");
@@ -663,12 +696,12 @@ function connect(v) {
     setTimeout(() => ask("No se conectó", "<p>Revisa el repositorio, pega el código y usa una clave de 8 letras o más.</p>", ""));
     return;
   }
-  sync = next; syncTag = ""; syncFails = 0; lastSync = Date.now();
+  sync = next; syncTag = ""; syncFails = 0; lastSync = Date.now(); dropBase();
   try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {}
   setTimeout(syncNow);
 }
 function disconnect() {
-  sync = null; syncState = syncTag = ""; syncFails = 0; clearTimeout(timer);
+  sync = null; syncState = syncTag = ""; syncFails = 0; clearTimeout(timer); dropBase();
   try { localStorage.removeItem(SYNC_KEY); localStorage.removeItem(SYNC_KEY + "-ok"); } catch (e) {}
 }
 
@@ -1326,7 +1359,7 @@ function restore(text, what = "restauración") {
   for (const [id, x] of mine) if (!keep.has(id)) c.borrados[id] = Number(stamp(x));
   for (const id of keep) delete c.borrados[id];
   if (data.pc) c.pc = data.pc;
-  data = c; storageOk = true;
+  data = c; storageOk = true; dropBase();
 }
 const sureRestore = (text, name) => {
   let c = null;
